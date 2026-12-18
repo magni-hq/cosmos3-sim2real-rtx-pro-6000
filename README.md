@@ -23,6 +23,21 @@ tested; NVIDIA publishes a static FP8 checkpoint of the base Nano model.
 Code: <https://github.com/NVIDIA/cosmos>,
 <https://github.com/NVIDIA/cosmos-framework>.
 
+## Measured baselines (Modal RTX PRO 6000 Blackwell Server Edition, driver 620.70)
+
+Official `vllm/vllm-omni:cosmos3` image, BF16, guardrails off, 121 frames,
+steady state (warmup run excluded). `modal_app/cosmos_bench.py`, raw numbers in
+`results/*/result.json`.
+
+| Model | Input | Steady fps | NVIDIA | Peak VRAM | Power |
+| --- | --- | --- | --- | --- | --- |
+| Sim-Transfer | example2 depth, 832x480 | **8.33-8.56** | 8.3 | 43.7 GB | 553 W |
+| Sim-Bimanual | agibot_mixed_007, 480p | **22.1-24.5** | 20.6 | 58.3 GB | 545 W |
+
+Both match NVIDIA. Sim-Transfer needs ~3.6x for 30 fps live; Bimanual ~1.3x.
+The card hits its ~550-600 W limit, so this is compute-bound, not idle time.
+Preview: `results/sim2real_baseline_split.mp4`, `results/bimanual_baseline.mp4`.
+
 ## Plan
 
 1. **Reproduce the baselines.** Serve both models with the official
@@ -46,11 +61,12 @@ Code: <https://github.com/NVIDIA/cosmos>,
 ## Layout
 
 ```
+modal_app/cosmos_bench.py    same benchmark on a Modal RTX PRO 6000 (download, bench)
 ```
 
 ## Status
 
-- [ ] Baselines reproduced (Transfer 8.3 fps, Bimanual 20.6 fps)
+- [x] Baselines reproduced on Modal RTX PRO 6000 (Transfer 8.5 fps, Bimanual 24 fps)
 - [ ] Profile per chunk
 - [ ] FP8 / NVFP4 / CUDA graphs: fps and quality
 - [ ] 30 fps live split-screen demo

@@ -252,8 +252,12 @@ def _bimanual_jobs(snap: Path, repo: str, frames: int):
     print("sample actions:", [str(p.relative_to(snap)) for p in acts][:20], flush=True)
     if not imgs or not acts:
         raise RuntimeError("no sample image/action found in repo assets")
-    img = next((p for p in imgs if "initial" in p.name), imgs[0])
-    act_file = next((a for a in acts if img.stem.replace("_initial", "") in a.name), acts[0])
+    # Pair the action file with its own initial frame: <stem>_normalized_mixed_action.json <-> <stem>_initial.png
+    act_file = acts[0]
+    stem = act_file.name.split("_normalized")[0]
+    img = next((p for p in imgs if p.name == f"{stem}_initial.png"), None)
+    if img is None:
+        raise RuntimeError(f"no initial image for {act_file.name}")
     data = json.loads(act_file.read_text())
     rows = data.get("action", data) if isinstance(data, dict) else data
     rows = rows[: frames - 1]
@@ -263,7 +267,12 @@ def _bimanual_jobs(snap: Path, repo: str, frames: int):
         for k in ("action_space", "domain_name", "domain_id"):
             if k in data:
                 extra[k] = data[k]
-    form = {"model": repo, "prompt": data.get("prompt", "") if isinstance(data, dict) else "",
+        if data.get("domain_names"):
+            # One domain per action row ("agibotworld" robot rows vs "camera_pose" rows).
+            extra["domain_names"] = data["domain_names"][: len(rows)]
+    prompt = (data.get("prompt") if isinstance(data, dict) else None) or \
+        "A dual-arm robot manipulates objects on a table, egocentric view."
+    form = {"model": repo, "prompt": prompt,
             "num_frames": str(n), "fps": "30", "seed": "2026", "extra_params": extra}
     print("bimanual:", img.name, act_file.name, "frames", n, "action dims", len(rows[0]) if rows else 0, flush=True)
     return [("bimanual", form, lambda: {"input_reference": (img.name, img.read_bytes())})]
