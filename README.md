@@ -127,6 +127,10 @@ the same math in fewer, wider GEMMs (`modal_app/patches/fused_linear.py`).
 | w10 | - | 143.4 ms | 140.7 ms |
 | w12 | 168.4 ms | 154.9 ms | 152.2 ms |
 
+The same w8 setup (fused + tiles) on the person clips at 832x480: 131.0 ms (30.5
+fps) on depth, 127.9 ms (31.3 fps) on segmentation. Remaining quality gap: in
+fast motion the gripper (robot clip) smears clearly, and hands look soft.
+
 The last column replaces the two fused GEMMs with our own CUTLASS builds
 (`modal_app/kernels/fp8_gemm.cu`, tiles 64x256 and 64x192) below 512 tokens.
 
