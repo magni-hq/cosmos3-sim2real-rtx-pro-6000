@@ -65,7 +65,20 @@ def _with_patches(base: modal.Image) -> modal.Image:
     )
 
 
-patched_image = _with_patches(image)
+# FP8 GEMMs with 64-row tiles (kernels/fp8_gemm.cu), see modal_app/tile_bench.py.
+CUTLASS_SHA = "e85fea63e8f7c25dbfef3077ba440dab3a033f3a"  # BSD-3-Clause, pinned
+NVCC = (
+    "nvcc -std=c++17 -O3 --expt-relaxed-constexpr --expt-extended-lambda -arch=sm_120a -shared -Xcompiler=-fPIC "
+    "-I/opt/cutlass/include -I/opt/cutlass/tools/util/include -DCUTLASS_ENABLE_TENSOR_CORE_MMA=1"
+)
+tile_base = (
+    image.run_commands("git clone https://github.com/NVIDIA/cutlass.git /opt/cutlass", f"git -C /opt/cutlass checkout {CUTLASS_SHA}")
+    .add_local_file(str(Path(__file__).parent / "kernels" / "fp8_gemm.cu"), "/opt/cosmos_kernels/fp8_gemm.cu", copy=True)
+    .run_commands(
+        *(f"{NVCC} -DTILE_M=64 -DTILE_N={n} /opt/cosmos_kernels/fp8_gemm.cu -o /opt/cosmos_kernels/fp8_64x{n}.so" for n in (192, 256))
+    )
+)
+patched_image = _with_patches(tile_base)
 # SageAttention 2 (Apache-2.0, github.com/thu-ml/SageAttention) built for sm_120.
 # Needs a GPU at build time; on failure, print the compiler errors.
 # The image's CUDA toolkit lacks some headers torch includes (cusparse.h); point
@@ -342,7 +355,7 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+tenc][+mc][+fuse][+wN][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+wN][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
@@ -351,6 +364,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
             env["COSMOS_MERGE_COMMITS"] = "1"
         elif m == "fuse":
             env["COSMOS_FUSE_GEMM"] = "1"
+        elif m == "tile":  # needs +fuse
+            env["COSMOS_FP8_TILES"] = "1"
         elif m == "tenc":
             env["COSMOS_TAEHV_ENC_CKPT"] = TAEHV_CKPTS["tae"]
         elif m[0] == "c" and m[1:].isdigit():  # keep only the last K past control frames

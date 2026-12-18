@@ -16,10 +16,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from . import tiled_gemm
+
 
 class FusedFp8Linear(nn.Module):
-    def __init__(self, layers):
+    def __init__(self, layers, tile_n: int):
         super().__init__()
+        self.tile_n = tile_n if tiled_gemm.enabled() else 0
         self.widths = [layer.weight.shape[1] for layer in layers]  # weights are column-major [K, N]
         self.quant_fp8 = layers[0].quant_method.fp8_linear.quant_fp8
         weight = torch.cat([layer.weight.data.t().contiguous() for layer in layers], dim=0)
@@ -37,6 +40,10 @@ class FusedFp8Linear(nn.Module):
         from vllm import _custom_ops as ops
 
         x_q, x_s = self.quant_fp8(x.view(-1, x.shape[-1]), None, None)
+        if self.tile_n and x_q.shape[0] <= tiled_gemm.MAX_TOKENS:
+            raw = tiled_gemm.fp8_gemm(x_q, self.weight.t(), self.tile_n)
+            out = (raw.float() * x_s * self.weight_scale.t()).to(x.dtype)
+            return out.view(*x.shape[:-1], -1).split(self.widths, dim=-1)
         out = ops.cutlass_scaled_mm(x_q, self.weight, scale_a=x_s, scale_b=self.weight_scale, out_dtype=x.dtype)
         return out.view(*x.shape[:-1], -1).split(self.widths, dim=-1)
 
@@ -44,7 +51,7 @@ class FusedFp8Linear(nn.Module):
 class FusedGatedMLP(nn.Module):
     def __init__(self, mlp):
         super().__init__()
-        self.gate_up = FusedFp8Linear([mlp.gate_proj, mlp.up_proj])
+        self.gate_up = FusedFp8Linear([mlp.gate_proj, mlp.up_proj], tile_n=192)
         self.down_proj = mlp.down_proj
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -66,6 +73,6 @@ def prepare(transformer) -> None:
         parts = [attn.to_q, attn.to_k, attn.to_v, layer.mlp.gate_proj, layer.mlp.up_proj]
         if any(p.weight.dtype != torch.float8_e4m3fn or p.weight_scale.numel() != 1 for p in parts):
             raise ValueError("COSMOS_FUSE_GEMM needs per-tensor FP8 weights")
-        attn.fused_qkv = FusedFp8Linear(parts[:3])
+        attn.fused_qkv = FusedFp8Linear(parts[:3], tile_n=256)
         layer.mlp = FusedGatedMLP(layer.mlp)
     transformer._gemm_fused = True

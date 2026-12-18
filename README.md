@@ -121,11 +121,14 @@ At 390-400 tokens, vLLM's FP8 kernels leave most of the 188 SMs idle
 Fusing the projections that share an input (Q/K/V, and gate/up in the MLP) runs
 the same math in fewer, wider GEMMs (`modal_app/patches/fused_linear.py`).
 
-| Robot arm, 640x640 | Fast | Fast + fused |
-| --- | --- | --- |
-| w8 | 144.7 ms | **132.0 ms (30.3 fps)** |
-| w10 | - | 143.4 ms |
-| w12 | 168.4 ms | 154.9 ms |
+| Robot arm, 640x640 | Fast | + fused | + 64-row tiles |
+| --- | --- | --- | --- |
+| w8 | 144.7 ms | 132.0-133.3 ms | **129.3 ms (30.9 fps)** |
+| w10 | - | 143.4 ms | 140.7 ms |
+| w12 | 168.4 ms | 154.9 ms | 152.2 ms |
+
+The last column replaces the two fused GEMMs with our own CUTLASS builds
+(`modal_app/kernels/fp8_gemm.cu`, tiles 64x256 and 64x192) below 512 tokens.
 
 The fused GEMMs are bit-exact on real weights (`modal_app/fuse_check.py`), and
 without torch.compile the fused and separate videos are identical. With
