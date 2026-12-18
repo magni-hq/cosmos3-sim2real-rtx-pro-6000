@@ -88,6 +88,39 @@ Online FP8 needs a one-line patch (`modal_app/patches/apply.py`): the Sim
 loader insists every parameter, including load-time `weight_scale`, comes
 from the checkpoint.
 
+## Current best: fast codecs, merged commits, bounded history
+
+Unprofiled per-chunk time from CUDA events (`modal_app/patches/chunk_timer.py`),
+121-frame clips, median of the second half. One chunk = 4 output frames, so
+30 fps needs <= 133.3 ms. Encoding the control frames is not included and adds
+~1.1 ms per chunk.
+
+"Fast" = online FP8 + compile + TAEHV control encoder + TAEHV-Super decoder +
+merged clean/control commit. wN keeps N latent frames of history (1 is a sink).
+
+| Config | depth 832x480 | segmentation 832x480 | robot arm, depth 640x640 |
+| --- | --- | --- | --- |
+| NVIDIA config, full history | 396-400 ms, still rising | 396-399 ms | 401 ms |
+| Fast, full history | 224 ms, still rising | - | - |
+| Fast, w12 | 165 ms (24.2 fps) | - | - |
+| Fast, w8 | 144 ms (27.9 fps) | - | - |
+| Fast, w6 | 132 ms (30.4 fps) | 133-134 ms | 133 ms |
+| Fast, w5 | - | 124 ms (32.1 fps) | 128 ms (31.4 fps) |
+| Fast, w4 | - | 119 ms (33.7 fps) | 122 ms (32.9 fps) |
+
+**Short history costs quality on the robot scene.** On the person clips w6
+(depth, segmentation) and w5 (segmentation) look close to the baseline. On the robot arm, w4 makes the picked-up toy reappear
+on the table and leaves debris in the air, w5 adds stray cables and fragments,
+and w6 shows faint smudges. So 30 fps is reached, but not yet at a quality that
+holds on manipulation scenes.
+
+- Each extra latent frame of history costs ~5-6 ms per chunk.
+- SageAttention 2 measured 216 vs 224 ms (full history): not worth the build.
+- CUDA graphs with w8: 145 ms, no gain over compile.
+- TAEHV encoder: 1.07 vs ~17.5 ms per latent, cosine 0.995 to the Wan latents
+  on depth (`modal_app/encoder_check.py`). It sees 3 frames ahead, which adds
+  ~100 ms of input latency when live.
+
 ## Plan
 
 1. **Reproduce the baselines.** Serve both models with the official
@@ -111,12 +144,17 @@ from the checkpoint.
 ## Layout
 
 ```
-modal_app/cosmos_bench.py    same benchmark on a Modal RTX PRO 6000 (download, bench)
+modal_app/cosmos_bench.py    Modal RTX PRO 6000: baselines, variant sweeps, profiling
+modal_app/encoder_check.py   TAEHV encoder vs Wan VAE on the sample controls
+modal_app/patches/           source patches applied to vllm-omni at image build
 ```
 
 ## Status
 
 - [x] Baselines reproduced on Modal RTX PRO 6000 (Transfer 8.5 fps, Bimanual 24 fps)
-- [ ] Profile per chunk
-- [ ] FP8 / NVFP4 / CUDA graphs: fps and quality
+- [x] Profile per chunk
+- [x] FP8 / CUDA graphs / SageAttention: fps and quality
+- [x] <= 133 ms per chunk (short history, person clips)
+- [ ] <= 133 ms per chunk at a history length that holds on the robot scene
+- [ ] NVFP4
 - [ ] 30 fps live split-screen demo

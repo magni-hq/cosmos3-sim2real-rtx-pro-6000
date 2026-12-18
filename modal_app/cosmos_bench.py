@@ -168,7 +168,7 @@ def _find_prompt(d: Path) -> str:
     return "A photorealistic scene, natural lighting, highly detailed."
 
 
-def _clip(prompt: str, max_words: int = 300) -> str:
+def _clip(prompt: str, max_words: int = 230) -> str:
     """The pipeline rejects prompts over 512 tokens; ~300 words stays under it."""
     words = prompt.split()
     return prompt if len(words) <= max_words else " ".join(words[:max_words])
@@ -342,13 +342,17 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+mc]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+wN]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
+        elif m == "tenc":
+            env["COSMOS_TAEHV_ENC_CKPT"] = TAEHV_CKPTS["tae"]
+        elif m[0] == "w" and m[1:].isdigit():  # bounded history: N latent frames, 1 sink
+            extra_over = dict(extra_over, kv_cache_inference_size=int(m[1:]), attention_sink_size=1)
         else:
             env["COSMOS_TAEHV_CKPT"] = TAEHV_CKPTS[m]
     return stage_over, mc_over, extra_over, env
@@ -401,11 +405,16 @@ def sweep(variants: str = "base,fp8c_vae", frames: int = 121, runs: int = 3, cas
     return _sweep_impl(variants, frames, runs, case)
 
 
-if os.environ.get("COSMOS_SAGE") == "1":  # registering it makes `modal run` build the SageAttention image
+SAGE = os.environ.get("COSMOS_SAGE") == "1" or not modal.is_local()
+if SAGE:  # registering it makes `modal run` build the SageAttention image
 
     @app.function(image=sage_image, **_GPU_FN)
     def sweep_sage(variants: str = "base,fp8c_vae_sage", frames: int = 121, runs: int = 3, case: str = "example2:depth:832x480") -> dict:
         return _sweep_impl(variants, frames, runs, case)
+
+    @app.function(image=sage_image, **_GPU_FN)
+    def profile_sage(variant: str = "fp8c_vae_sage", frames: int = 61, case: str = "example2:depth:832x480") -> dict:
+        return _profile_impl(variant, frames, case)
 
 
 def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
@@ -428,7 +437,8 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
         deploy = outdir / f"{name}.yaml"
         _write_deploy(deploy, stage_over, mc_over)
         log = open(outdir / f"{name}.server.log", "w")
-        env = dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"], **var_env)
+        chunk_log = outdir / f"{name}.chunks.jsonl"
+        env = dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"], COSMOS_CHUNK_LOG=str(chunk_log), **var_env)
         proc = subprocess.Popen(
             ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
              "--deploy-config", str(deploy), "--no-guardrails", "--port", str(port)],
@@ -474,6 +484,12 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
         good = [r for r in rec["runs"] if r.get("ok")]
         if len(good) > 1:
             rec["steady_fps"] = round(max(r["fps"] for r in good[1:]), 2)
+        if chunk_log.exists():
+            import statistics
+
+            last_run = json.loads(chunk_log.read_text().splitlines()[-1])
+            rec["chunk_ms"] = last_run
+            rec["chunk_ms_steady"] = statistics.median(last_run[len(last_run) // 2:])
         if samples:
             rec["peak_mem_mib"] = max(s[1] for s in samples)
         last = outdir / f"{name}_run{len(good) - 1}.mp4"
@@ -522,6 +538,10 @@ def _kernel_bucket(name: str) -> str:
     memory=131072,
 )
 def profile(variant: str = "base", frames: int = 61, case: str = "example2:depth:832x480") -> dict:
+    return _profile_impl(variant, frames, case)
+
+
+def _profile_impl(variant: str, frames: int, case: str) -> dict:
     """Torch-profile one steady-state Sim-Transfer request and bucket GPU kernel time."""
     import gzip
     from collections import Counter

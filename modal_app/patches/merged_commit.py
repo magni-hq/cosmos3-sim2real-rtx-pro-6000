@@ -7,8 +7,10 @@ control commit of C_{t+1} are adjacent and both write K/V, so they run here as
 one 2-frame, frame-causal forward [G_t, C_{t+1}]:
 
 * G_t attends to text + history (incl. C_t) + itself     (same as upstream)
-* C_{t+1} attends to text + history + G_t + itself        (same as upstream
-  while no eviction happens; with a sliding window it keeps one extra pair)
+* C_{t+1} attends to text + history + G_t + itself        (same as upstream)
+
+With a sliding window the trim runs before the 2-frame forward, so G_t's commit
+sees one pair less than upstream; every denoise sees the same 2W frames.
 
 That drops one of six DiT forwards per latent frame and doubles the GEMM M
 dimension of the remaining commit forward (390 -> 780 tokens at 832x480).
@@ -27,9 +29,13 @@ def enabled() -> bool:
 
 def trim_keep_tail(history, *, tokens_per_frame: int, window_frames: int, sink_frames: int, dense_cache=None) -> None:
     """Like upstream `_trim_transfer_history`, but the history ends with an
-    unpaired C_t, so keep sinks + (W - S - 1) complete pairs + that C_t."""
+    unpaired C_t, so keep sinks + (W - S - 2) complete pairs + that C_t. The
+    merged forward then adds G_t and C_{t+1}, giving upstream's 2(W - 1) + 1
+    committed frames and staying inside the reserved dense buffer."""
+    if window_frames < sink_frames + 2:
+        raise ValueError("Merged commits need window_frames >= sink_frames + 2")
     sink_tokens = 2 * sink_frames * tokens_per_frame
-    recent_tokens = 2 * (window_frames - sink_frames - 1) * tokens_per_frame + tokens_per_frame
+    recent_tokens = 2 * (window_frames - sink_frames - 2) * tokens_per_frame + tokens_per_frame
     for layer_idx, (key, value) in enumerate(history):
         if key.shape[1] <= sink_tokens + recent_tokens:
             continue

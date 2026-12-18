@@ -44,7 +44,8 @@ PATCHES.append(
         "        del request_start_frame\n"
         "        if self.manifest.chunk_size == 1:\n",
         "        del request_start_frame\n"
-        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import merged_commit\n\n"
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import chunk_timer, merged_commit\n\n"
+        "        chunk_timer.mark(chunk_start=chunk_start, chunk_end=chunk_end, target_frame=target_frame)\n"
         "        if merged_commit.enabled() and self.manifest.chunk_size == 1 and self._ar_diffusion_kv_state is None:\n"
         "            return merged_commit.run_chunk(\n"
         "                self, state, geometry=geometry, chunk_start=chunk_start, chunk_end=chunk_end,\n"
@@ -56,8 +57,21 @@ PATCHES.append(
     )
 )
 
+PATCHES.append(
+    (
+        "pipeline_cosmos3_nano_sim_transfer.py",
+        # Optional TAEHV control encoder (COSMOS_TAEHV_ENC_CKPT); Wan VAE otherwise.
+        "        control_latents = self._encode_video_tensor(control_video)\n",
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import taehv_encode\n\n"
+        "        if taehv_encode.enabled():\n"
+        "            control_latents = taehv_encode.encode(control_video, device=self.device, dtype=self.sampling_dtype)\n"
+        "        else:\n"
+        "            control_latents = self._encode_video_tensor(control_video)\n",
+    )
+)
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py"]
 
 
 def main(root: str) -> None:
