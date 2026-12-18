@@ -3,3 +3,8 @@ weights/
 out/
 frames/
 __pycache__/
+results/**/*.mp4
+results/**/*.png
+results/inputs/
+results/**/server.log
+!results/sim2real_baseline_split.mp4
