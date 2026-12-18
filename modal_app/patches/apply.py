@@ -44,7 +44,8 @@ PATCHES.append(
         "        del request_start_frame\n"
         "        if self.manifest.chunk_size == 1:\n",
         "        del request_start_frame\n"
-        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import chunk_timer, merged_commit\n\n"
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import chunk_timer, fused_linear, merged_commit\n\n"
+        "        fused_linear.prepare(self.transformer)\n"
         "        chunk_timer.mark(chunk_start=chunk_start, chunk_end=chunk_end, target_frame=target_frame)\n"
         "        if merged_commit.enabled() and self.manifest.chunk_size == 1 and self._ar_diffusion_kv_state is None:\n"
         "            return merged_commit.run_chunk(\n"
@@ -70,8 +71,30 @@ PATCHES.append(
     )
 )
 
+_QKV = """\
+        q = self.to_q(hidden_states).view(batch, seq_len, self.num_heads_local, self.head_dim)
+        k = self.to_k(hidden_states).view(batch, seq_len, self.num_kv_heads_local, self.head_dim)
+        v = self.to_v(hidden_states).view(batch, seq_len, self.num_kv_heads_local, self.head_dim)
+"""
+PATCHES.append(
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        # Optional fused Q/K/V GEMM (COSMOS_FUSE_GEMM=1).
+        _QKV,
+        """\
+        if getattr(self, "fused_qkv", None) is not None:
+            q, k, v = self.fused_qkv(hidden_states)
+            q = q.reshape(batch, seq_len, self.num_heads_local, self.head_dim)
+            k = k.reshape(batch, seq_len, self.num_kv_heads_local, self.head_dim)
+            v = v.reshape(batch, seq_len, self.num_kv_heads_local, self.head_dim)
+        else:
+"""
+        + _QKV.replace("        ", "            "),
+    )
+)
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py"]
 
 
 def main(root: str) -> None:

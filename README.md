@@ -108,11 +108,33 @@ merged clean/control commit. wN keeps N latent frames of history (1 is a sink).
 | Fast, w5 | - | 124 ms (32.1 fps) | 128 ms (31.4 fps) |
 | Fast, w4 | - | 119 ms (33.7 fps) | 122 ms (32.9 fps) |
 
-**Short history costs quality on the robot scene.** On the person clips w6
-(depth, segmentation) and w5 (segmentation) look close to the baseline. On the robot arm, w4 makes the picked-up toy reappear
-on the table and leaves debris in the air, w5 adds stray cables and fragments,
-and w6 shows faint smudges. So 30 fps is reached, but not yet at a quality that
-holds on manipulation scenes.
+**Short history costs quality on the robot scene.** w6 and below show debris
+around the gripper, stray cables, and at w4 the picked-up toy back on the table.
+The history is the cause, not the other speedups: NVIDIA's BF16 config cut to w6
+mangles the gripper too, while Fast with full history is clean. w8 has slight
+smearing in fast motion, w12 is nearly clean.
+
+### Fused projections: w8 at 30 fps
+
+At 390-400 tokens, vLLM's FP8 kernels leave most of the 188 SMs idle
+(`modal_app/gemm_bench.py`): 4096->1024 costs 32 us, the same as 4096->2048.
+Fusing the projections that share an input (Q/K/V, and gate/up in the MLP) runs
+the same math in fewer, wider GEMMs (`modal_app/patches/fused_linear.py`).
+
+| Robot arm, 640x640 | Fast | Fast + fused |
+| --- | --- | --- |
+| w8 | 144.7 ms | **132.0 ms (30.3 fps)** |
+| w10 | - | 143.4 ms |
+| w12 | 168.4 ms | 154.9 ms |
+
+The fused GEMMs are bit-exact on real weights (`modal_app/fuse_check.py`), and
+without torch.compile the fused and separate videos are identical. With
+torch.compile, different rounding changes details the control does not pin down
+(here, the table colour).
+
+Tried and dropped: keeping only the latest 1-2 control frames in history (w8 at
+130 ms, but the toy reappears), and NVFP4, whose vLLM kernels are no faster than
+FP8 at this token count (34 vs 32 us for 4096->4096).
 
 - Each extra latent frame of history costs ~5-6 ms per chunk.
 - SageAttention 2 measured 216 vs 224 ms (full history): not worth the build.
@@ -146,6 +168,9 @@ holds on manipulation scenes.
 ```
 modal_app/cosmos_bench.py    Modal RTX PRO 6000: baselines, variant sweeps, profiling
 modal_app/encoder_check.py   TAEHV encoder vs Wan VAE on the sample controls
+modal_app/gemm_bench.py      FP8 vs NVFP4 GEMM time at DiT shapes
+modal_app/tile_bench.py      custom-tile FP8 kernels (kernels/fp8_gemm.cu) vs vLLM's
+modal_app/fuse_check.py      fused vs separate GEMM numerics on real weights
 modal_app/patches/           source patches applied to vllm-omni at image build
 ```
 
@@ -155,6 +180,6 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [x] Profile per chunk
 - [x] FP8 / CUDA graphs / SageAttention: fps and quality
 - [x] <= 133 ms per chunk (short history, person clips)
-- [ ] <= 133 ms per chunk at a history length that holds on the robot scene
-- [ ] NVFP4
+- [x] <= 133 ms per chunk with 8 frames of history on the robot scene
+- [ ] Headroom: custom-tile FP8 kernels, 10-12 frames of history
 - [ ] 30 fps live split-screen demo

@@ -342,13 +342,15 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+tenc][+mc][+wN][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+fuse][+wN][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
+        elif m == "fuse":
+            env["COSMOS_FUSE_GEMM"] = "1"
         elif m == "tenc":
             env["COSMOS_TAEHV_ENC_CKPT"] = TAEHV_CKPTS["tae"]
         elif m[0] == "c" and m[1:].isdigit():  # keep only the last K past control frames
