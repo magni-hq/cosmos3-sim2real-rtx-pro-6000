@@ -62,6 +62,27 @@ Plus ~23% of wall time with the GPU idle between kernels.
 | history window 16 frames | 9.4 | 34.2 dB |
 | online FP8 (W8A8 dynamic) | 9.5 | 31.4 dB |
 | online FP8 + compile | 10.3 | 31.2 dB |
+| VAE channels_last | 9.0 | 34.8 dB |
+| online FP8 + compile + VAE channels_last | **10.65** | 31.2 dB |
+| FlashInfer attention | fails: cute-dsl kernels only target sm_100/103 | - |
+
+These end-to-end numbers include CPU mp4 decode of the control video (~0.57 s
+per request) and mp4 encode of the output, which a live pipeline never pays.
+
+## Steady-state per-frame cost (what matters for live)
+
+From the torch trace (kernels matched to each `_run_chunk` via launch
+correlation ids), best config, 832x480. One chunk = 1 latent frame = 4 output
+frames; 30 fps needs <= 133 ms per chunk.
+
+| Item | GPU ms per chunk |
+| --- | --- |
+| **Chunk interval, steady** | **~248 (=16.1 fps)**, grows 234->266 as history grows |
+| Wan VAE decode (side stream, contends with DiT) | ~69 |
+| Wan VAE encode of control frames | ~17.5 |
+| DiT, 6 forwards (~15 ms GEMM + ~8 ms attention each) | ~160-180 |
+
+Real gap to 30 fps: ~1.85x, not 3.6x.
 
 Online FP8 needs a one-line patch (`modal_app/patches/apply.py`): the Sim
 loader insists every parameter, including load-time `weight_scale`, comes

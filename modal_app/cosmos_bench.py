@@ -299,6 +299,9 @@ VARIANTS: dict[str, tuple[dict, dict, dict]] = {
     "fp8c_vae": _v(_EAGER_OFF, _FP8, _VAE_CL),
     "fp8c_vae_fi": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "FLASHINFER_ATTN"}),
     "fp8c_vae_sage": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "SAGE_ATTN"}),
+    "fp8g_vae": _v(_EAGER_OFF, _FP8, _VAE_CL, mc=_GRAPHS),
+    "fp8c_vae_sdpa": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "TORCH_SDPA"}),
+    "fp8c_vae_win16": _v(_EAGER_OFF, _FP8, _VAE_CL, extra={"kv_cache_inference_size": 16, "attention_sink_size": 1}),
     "fp8g_vae_sage": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "SAGE_ATTN"}, mc=_GRAPHS),
 }
 
@@ -546,6 +549,123 @@ def profile(variant: str = "base", frames: int = 61, case: str = "example2:depth
     VOL.commit()
     print(json.dumps(result, indent=2), flush=True)
     return result
+
+
+@app.function(image=light, volumes={HF: VOL}, timeout=1800, cpu=4, memory=32768)
+def gaps(profile_dir: str, min_gap_ms: float = 2.0) -> dict:
+    """Find GPU-idle gaps in a saved torch trace and the CPU ops running during them."""
+    import gzip
+    from collections import Counter
+
+    traces = sorted(p for p in Path(profile_dir).rglob("*") if p.is_file() and p.suffix in (".json", ".gz"))
+    out: dict = {}
+    for p in traces:
+        opener = gzip.open if p.suffix == ".gz" else open
+        with opener(p, "rt") as f:
+            ev = json.load(f).get("traceEvents", [])
+        kern = sorted((e["ts"], e["ts"] + e["dur"]) for e in ev if e.get("cat") == "kernel" and "dur" in e)
+        cpu = [e for e in ev if e.get("cat") in ("cpu_op", "user_annotation", "python_function") and "dur" in e]
+        if not kern:
+            continue
+        # merge kernel intervals, collect gaps
+        merged = [list(kern[0])]
+        for s, e in kern[1:]:
+            if s <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], e)
+            else:
+                merged.append([s, e])
+        span = merged[-1][1] - merged[0][0]
+        busy = sum(e - s for s, e in merged)
+        gap_list = [(merged[i][1], merged[i + 1][0]) for i in range(len(merged) - 1)
+                    if merged[i + 1][0] - merged[i][1] >= min_gap_ms * 1000]
+        blame: Counter = Counter()
+        for gs, ge in gap_list:
+            # longest-overlapping top-level-ish CPU op names during the gap
+            for e in cpu:
+                s, d = e["ts"], e["ts"] + e["dur"]
+                ov = min(d, ge) - max(s, gs)
+                if ov > 0.5 * (ge - gs) and e["dur"] < 5 * (ge - gs) + 50_000:
+                    blame[e["name"][:100]] += ov
+        out[p.name] = {
+            "span_ms": round(span / 1000, 1),
+            "gpu_busy_ms": round(busy / 1000, 1),
+            "gaps_over_min": len(gap_list),
+            "gap_ms_total": round(sum(ge - gs for gs, ge in gap_list) / 1000, 1),
+            "largest_gaps_ms": sorted((round((ge - gs) / 1000, 1) for gs, ge in gap_list), reverse=True)[:15],
+            "blame_ms": {k: round(v / 1000, 1) for k, v in blame.most_common(25)},
+        }
+    print(json.dumps(out, indent=2), flush=True)
+    return out
+
+
+@app.function(image=light, volumes={HF: VOL}, timeout=1800, cpu=4, memory=32768)
+def chunk_times(profile_dir: str, fn_substr: str = "): _run_chunk") -> dict:
+    """GPU span per pipeline chunk: kernels whose launches happened inside each
+    `_run_chunk` Python call (matched via launch->kernel correlation ids).
+    Also reports GPU time of kernels launched inside other key Python functions."""
+    import gzip
+    import statistics
+
+    traces = sorted(p for p in Path(profile_dir).rglob("*") if p.is_file() and p.suffix in (".json", ".gz"))
+    out: dict = {}
+    for p in traces:
+        opener = gzip.open if p.suffix == ".gz" else open
+        with opener(p, "rt") as f:
+            ev = json.load(f).get("traceEvents", [])
+        kernels = {}
+        for e in ev:
+            if e.get("cat") == "kernel" and "dur" in e:
+                cid = e.get("args", {}).get("correlation")
+                if cid is not None:
+                    kernels[cid] = (e["ts"], e["ts"] + e["dur"], e.get("args", {}).get("stream"))
+        launches = sorted(
+            (e["ts"], e.get("args", {}).get("correlation"))
+            for e in ev if e.get("cat") == "cuda_runtime" and "Launch" in e.get("name", "")
+        )
+        launch_ts = [t for t, _ in launches]
+
+        import bisect
+
+        def gpu_span(s: float, e: float):
+            lo, hi = bisect.bisect_left(launch_ts, s), bisect.bisect_right(launch_ts, e)
+            ks = [kernels[c] for _, c in launches[lo:hi] if c in kernels]
+            if not ks:
+                return None
+            busy = sum(k[1] - k[0] for k in ks)
+            return min(k[0] for k in ks), max(k[1] for k in ks), busy
+
+        def calls(substr: str):
+            return sorted((e["ts"], e["ts"] + e["dur"]) for e in ev
+                          if e.get("cat") == "python_function" and substr in e.get("name", "") and "dur" in e)
+
+        chunks = []
+        for s, e in calls(fn_substr):
+            r = gpu_span(s, e)
+            if r:
+                chunks.append({"gpu_span_ms": round((r[1] - r[0]) / 1000, 2), "gpu_busy_ms": round(r[2] / 1000, 2)})
+        spans = [c["gpu_span_ms"] for c in chunks]
+        res = {"num_chunks": len(chunks), "chunks": chunks}
+        if spans:
+            # Start of consecutive chunks -> steady-state interval on the GPU
+            starts = []
+            for s, e in calls(fn_substr):
+                r = gpu_span(s, e)
+                if r:
+                    starts.append(r[0])
+            intervals = [round((b - a) / 1000, 2) for a, b in zip(starts, starts[1:])]
+            res["chunk_interval_ms"] = intervals
+            tail = intervals[len(intervals) // 2:] or intervals
+            res["steady_interval_ms_median"] = statistics.median(tail) if tail else None
+        for name in ("_encode_video_tensor", "_prepare_conditioning", "_ensure_text_kv", "decode_wan_causal_chunk", "_decode_live_latents", "finish"):
+            tot = 0.0
+            for s, e in calls(name):
+                r = gpu_span(s, e)
+                if r:
+                    tot += r[2]
+            res[f"gpu_busy_ms[{name}]"] = round(tot / 1000, 1)
+        out[p.name] = res
+    print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "chunks"} for k, v in out.items()}, indent=2), flush=True)
+    return out
 
 
 def _bimanual_jobs(snap: Path, repo: str, frames: int):
