@@ -38,6 +38,35 @@ Both match NVIDIA. Sim-Transfer needs ~3.6x for 30 fps live; Bimanual ~1.3x.
 The card hits its ~550-600 W limit, so this is compute-bound, not idle time.
 Preview: `results/sim2real_baseline_split.mp4`, `results/bimanual_baseline.mp4`.
 
+## Where the time goes (torch profiler, BF16 baseline, 61 frames)
+
+Each latent frame (4 output frames) runs 6 DiT forwards: control commit,
+4 denoise steps, clean commit. GPU kernel time split:
+
+| Bucket | Share |
+| --- | --- |
+| DiT GEMMs (cuBLAS/CUTLASS sm80-style BF16 kernels) | ~41% |
+| Wan VAE convs + NCHW/NHWC transposes (control encode + decode) | ~29% |
+| Attention (cuDNN flash, sm80 path) | 14% |
+| norms / elementwise / copies | ~16% |
+
+Plus ~23% of wall time with the GPU idle between kernels.
+
+## Optimization log (example2 depth, 832x480, 121 frames, steady fps)
+
+| Variant | fps | PSNR vs BF16 |
+| --- | --- | --- |
+| BF16 eager (NVIDIA config) | 8.4-8.5 | ref |
+| + torch.compile | 9.2 | 35.5 dB |
+| + CUDA graphs | 9.1 | 35.5 dB |
+| history window 16 frames | 9.4 | 34.2 dB |
+| online FP8 (W8A8 dynamic) | 9.5 | 31.4 dB |
+| online FP8 + compile | 10.3 | 31.2 dB |
+
+Online FP8 needs a one-line patch (`modal_app/patches/apply.py`): the Sim
+loader insists every parameter, including load-time `weight_scale`, comes
+from the checkpoint.
+
 ## Plan
 
 1. **Reproduce the baselines.** Serve both models with the official

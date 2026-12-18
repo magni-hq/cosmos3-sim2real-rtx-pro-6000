@@ -46,6 +46,21 @@ image = (
     .pip_install("requests", "huggingface_hub[hf_transfer]")
     .env({"HF_HOME": HF, "HF_HUB_ENABLE_HF_TRANSFER": "1"})
 )
+# Experiment image: same stack plus small source patches (see modal_app/patches/).
+SIM_PKG = "/usr/local/lib/python3.12/dist-packages/vllm_omni/diffusion/models/cosmos3_nano_sim_bimanual"
+patched_image = image.add_local_dir(
+    str(Path(__file__).parent / "patches"), "/patches", copy=True
+).run_commands(f"python /patches/apply.py {SIM_PKG}")
+# SageAttention 2 built for sm_120 (needs a GPU at build time to compile kernels).
+# Not attached to any function yet: building it clones and compiles third-party code.
+sage_image = patched_image.run_commands(
+    "pip install ninja packaging",
+    "git clone --depth 1 https://github.com/thu-ml/SageAttention.git /opt/SageAttention",
+    "cd /opt/SageAttention && TORCH_CUDA_ARCH_LIST=12.0 EXT_PARALLEL=4 NVCC_APPEND_FLAGS=--threads=8 MAX_JOBS=16 "
+    "pip install --no-build-isolation -v . 2>&1 | tail -20",
+    "python -c 'import sageattention, torch; print(sageattention.__file__)'",
+    gpu="RTX-PRO-6000",
+)
 light = modal.Image.debian_slim(python_version="3.12").pip_install("huggingface_hub[hf_transfer]").env(
     {"HF_HOME": HF, "HF_HUB_ENABLE_HF_TRANSFER": "1"}
 )
@@ -239,6 +254,296 @@ def bench(mode: str = "transfer", frames: int = 121, size: str = "832x480", runs
         (outdir / "result.json").write_text(json.dumps(result, indent=2))
         result["outdir"] = str(outdir)
         VOL.commit()
+    print(json.dumps(result, indent=2), flush=True)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Variant sweep: several server configs in one GPU container, same request,
+# timing + PSNR against the first (reference) variant.
+# ---------------------------------------------------------------------------
+
+TRANSFER_BASE_STAGE = {
+    "stage_id": 0,
+    "devices": "0",
+    "max_num_seqs": 1,
+    "enforce_eager": True,
+    "model_class_name": "Cosmos3NanoSimTransferPipeline",
+    "model_config": {"action_gen": False, "default_fps": 15.0, "overlap_vae_decode": True},
+}
+
+# name -> (stage overrides, model_config overrides, request extra overrides)
+_EAGER_OFF = {"enforce_eager": False}
+_FP8 = {"quantization": "fp8"}
+_VAE_CL = {"vae_fast_path": "channels_last", "vae_encode_fast_path": "channels_last"}
+_GRAPHS = {"use_cuda_graphs": True}
+
+
+def _v(*stage_parts: dict, mc: dict | None = None, extra: dict | None = None) -> tuple[dict, dict, dict]:
+    stage: dict = {}
+    for part in stage_parts:
+        stage.update(part)
+    return stage, dict(mc or {}), dict(extra or {})
+
+
+# name -> (stage overrides, model_config overrides, request extra overrides)
+VARIANTS: dict[str, tuple[dict, dict, dict]] = {
+    "base": _v(),
+    "compile": _v(_EAGER_OFF),
+    "graphs": _v(_EAGER_OFF, mc=_GRAPHS),
+    "fp8": _v(_FP8),
+    "fp8_graphs": _v(_EAGER_OFF, _FP8, mc=_GRAPHS),
+    "fp8_compile": _v(_EAGER_OFF, _FP8),
+    "graphs_win16": _v(_EAGER_OFF, mc=_GRAPHS, extra={"kv_cache_inference_size": 16, "attention_sink_size": 1}),
+    "vae_cl": _v(_VAE_CL),
+    "fp8c_vae": _v(_EAGER_OFF, _FP8, _VAE_CL),
+    "fp8c_vae_fi": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "FLASHINFER_ATTN"}),
+    "fp8c_vae_sage": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "SAGE_ATTN"}),
+    "fp8g_vae_sage": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "SAGE_ATTN"}, mc=_GRAPHS),
+}
+
+
+def _write_deploy(path: Path, stage_over: dict, mc_over: dict) -> None:
+    import yaml
+
+    stage = json.loads(json.dumps(TRANSFER_BASE_STAGE))
+    stage.update(stage_over)
+    stage["model_config"].update(mc_over)
+    doc = {
+        "pipeline": "cosmos3_nano_sim_transfer",
+        "async_chunk": False,
+        "distributed_executor_backend": "mp",
+        "dtype": "bfloat16",
+        "default_resolution": [720, 1280],
+        "max_pixels": 921600,
+        "stages": [stage],
+    }
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def _read_video(path: Path):
+    import av
+    import numpy as np
+
+    with av.open(str(path)) as c:
+        return np.stack([f.to_ndarray(format="rgb24") for f in c.decode(video=0)]).astype(np.float32)
+
+
+def _psnr(a: Path, b: Path) -> float | None:
+    try:
+        import numpy as np
+
+        x, y = _read_video(a), _read_video(b)
+        n = min(len(x), len(y))
+        mse = float(np.mean((x[:n] - y[:n]) ** 2))
+        return round(10 * np.log10(255.0**2 / max(mse, 1e-10)), 2)
+    except Exception as exc:  # noqa: BLE001
+        print("psnr failed:", exc, flush=True)
+        return None
+
+
+@app.function(
+    image=patched_image,
+    gpu="RTX-PRO-6000",
+    volumes={HF: VOL},
+    secrets=secrets,
+    timeout=6 * 3600,
+    cpu=16,
+    memory=131072,
+)
+def sweep(variants: str = "base,graphs,fp8,fp8_graphs", frames: int = 121, runs: int = 3, case: str = "example2:depth:832x480") -> dict:
+    import requests
+
+    cfg = MODELS["transfer"]
+    snap = _snapshot(cfg["repo"])
+    ex, kind, size = case.split(":")
+    req = _transfer_requests(snap, [(ex, kind, size)])[0]
+    key = {"segmentation": "seg"}.get(kind, kind)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    outdir = Path(HF) / "results" / "sweep" / stamp
+    outdir.mkdir(parents=True, exist_ok=True)
+    port = 8000
+    summary: dict = {"case": case, "frames": frames, "variants": {}}
+    ref_video: Path | None = None
+
+    for name in variants.split(","):
+        stage_over, mc_over, extra_over = VARIANTS[name]
+        deploy = outdir / f"{name}.yaml"
+        _write_deploy(deploy, stage_over, mc_over)
+        log = open(outdir / f"{name}.server.log", "w")
+        env = dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"])
+        proc = subprocess.Popen(
+            ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
+             "--deploy-config", str(deploy), "--no-guardrails", "--port", str(port)],
+            env=env, stdout=log, stderr=subprocess.STDOUT,
+        )
+        samples: list = []
+        stop = threading.Event()
+        threading.Thread(target=_gpu_sampler, args=(stop, samples), daemon=True).start()
+        rec: dict = {"runs": []}
+        try:
+            rec["ready_s"] = round(_wait_ready(proc, port), 1)
+            extra = {"resolution": "480", key: {"control_path": req["control"]}, **extra_over}
+            for i in range(runs):
+                e = dict(extra, session_id=f"{name}-{i}", reset=True, close_session=True)
+                form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size,
+                        "num_frames": str(frames), "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}
+                t0 = time.time()
+                r = requests.post(f"http://127.0.0.1:{port}/v1/videos/sync", data=form, timeout=7200)
+                dt = time.time() - t0
+                run = {"s": round(dt, 2), "ok": r.ok}
+                if r.ok:
+                    vid = outdir / f"{name}_run{i}.mp4"
+                    vid.write_bytes(r.content)
+                    run["fps"] = round(frames / dt, 2)
+                else:
+                    run["error"] = r.text[:600]
+                rec["runs"].append(run)
+                print(name, run, flush=True)
+                if not r.ok:
+                    break
+        except Exception as exc:  # noqa: BLE001
+            rec["error"] = repr(exc)[:600]
+            print(name, "FAILED", rec["error"], flush=True)
+        finally:
+            stop.set()
+            proc.terminate()
+            try:
+                proc.wait(90)
+            except Exception:
+                proc.kill()
+            log.close()
+            time.sleep(5)
+        good = [r for r in rec["runs"] if r.get("ok")]
+        if len(good) > 1:
+            rec["steady_fps"] = round(max(r["fps"] for r in good[1:]), 2)
+        if samples:
+            rec["peak_mem_mib"] = max(s[1] for s in samples)
+        last = outdir / f"{name}_run{len(good) - 1}.mp4"
+        if good and ref_video is None:
+            ref_video = last
+        elif good and ref_video is not None:
+            rec["psnr_vs_ref"] = _psnr(ref_video, last)
+        if rec.get("error") or not good:
+            tail = (outdir / f"{name}.server.log").read_text()[-3000:]
+            rec["log_tail"] = tail
+            print(tail, flush=True)
+        summary["variants"][name] = rec
+        (outdir / "summary.json").write_text(json.dumps(summary, indent=2))
+        VOL.commit()
+    print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "log_tail"} for k, v in summary["variants"].items()}, indent=2), flush=True)
+    summary["outdir"] = str(outdir)
+    return summary
+
+
+def _kernel_bucket(name: str) -> str:
+    n = name.lower()
+    if any(s in n for s in ("flash", "fmha", "attention", "attn", "sdpa", "softmax")):
+        return "attention"
+    if any(s in n for s in ("gemm", "cutlass", "sm90", "sm100", "sm120", "matmul", "cublas", "xmma", "scaled_mm", "nvjet")):
+        return "gemm"
+    if "conv" in n:
+        return "conv (vae)"
+    if any(s in n for s in ("norm", "rms")):
+        return "norm"
+    if any(s in n for s in ("rotary", "rope")):
+        return "rope"
+    if any(s in n for s in ("copy", "cat", "memcpy", "memset", "index", "gather", "scatter")):
+        return "copy/index"
+    if "triton" in n:
+        return "triton fused"
+    return "elementwise/other"
+
+
+@app.function(
+    image=patched_image,
+    gpu="RTX-PRO-6000",
+    volumes={HF: VOL},
+    secrets=secrets,
+    timeout=3 * 3600,
+    cpu=16,
+    memory=131072,
+)
+def profile(variant: str = "base", frames: int = 61, case: str = "example2:depth:832x480") -> dict:
+    """Torch-profile one steady-state Sim-Transfer request and bucket GPU kernel time."""
+    import gzip
+    from collections import Counter
+
+    import requests
+
+    cfg = MODELS["transfer"]
+    snap = _snapshot(cfg["repo"])
+    ex, kind, size = case.split(":")
+    req = _transfer_requests(snap, [(ex, kind, size)])[0]
+    key = {"segmentation": "seg"}.get(kind, kind)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    outdir = Path(HF) / "results" / "profile" / f"{variant}-{stamp}"
+    trace_dir = outdir / "trace"
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    stage_over, mc_over, extra_over = VARIANTS[variant]
+    stage_over = dict(stage_over, profiler_config={"profiler": "torch", "torch_profiler_dir": str(trace_dir)})
+    deploy = outdir / "deploy.yaml"
+    _write_deploy(deploy, stage_over, mc_over)
+    port = 8000
+    log = open(outdir / "server.log", "w")
+    proc = subprocess.Popen(
+        ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
+         "--deploy-config", str(deploy), "--no-guardrails", "--port", str(port)],
+        env=dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"]), stdout=log, stderr=subprocess.STDOUT,
+    )
+    base = f"http://127.0.0.1:{port}"
+    result: dict = {"variant": variant, "frames": frames}
+    try:
+        result["ready_s"] = _wait_ready(proc, port)
+
+        def run(tag: str) -> float:
+            e = dict({"resolution": "480", key: {"control_path": req["control"]}}, **extra_over,
+                     session_id=tag, reset=True, close_session=True)
+            form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size, "num_frames": str(frames),
+                    "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}
+            t0 = time.time()
+            r = requests.post(f"{base}/v1/videos/sync", data=form, timeout=7200)
+            r.raise_for_status()
+            return time.time() - t0
+
+        result["warmup_s"] = run("warm")
+        result["unprofiled_s"] = run("plain")
+        print(requests.post(f"{base}/start_profile", timeout=600).text, flush=True)
+        result["profiled_s"] = run("prof")
+        print(requests.post(f"{base}/stop_profile", timeout=1800).text, flush=True)
+        time.sleep(20)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(120)
+        except Exception:
+            proc.kill()
+        log.close()
+
+    traces = sorted(p for p in trace_dir.rglob("*") if p.is_file() and (p.suffix in (".json", ".gz")))
+    result["traces"] = [str(p) for p in traces]
+    by_name: Counter = Counter()
+    count: Counter = Counter()
+    for p in traces:
+        opener = gzip.open if p.suffix == ".gz" else open
+        with opener(p, "rt") as f:
+            data = json.load(f)
+        for ev in data.get("traceEvents", []):
+            if ev.get("cat") == "kernel" and "dur" in ev:
+                by_name[ev["name"]] += ev["dur"]
+                count[ev["name"]] += 1
+    total = sum(by_name.values()) or 1
+    buckets: Counter = Counter()
+    for name, us in by_name.items():
+        buckets[_kernel_bucket(name)] += us
+    result["gpu_kernel_ms"] = round(total / 1000, 1)
+    result["buckets_pct"] = {k: round(100 * v / total, 1) for k, v in buckets.most_common()}
+    result["top_kernels"] = [
+        {"name": n[:140], "ms": round(us / 1000, 1), "pct": round(100 * us / total, 1), "calls": count[n]}
+        for n, us in by_name.most_common(30)
+    ]
+    (outdir / "profile.json").write_text(json.dumps(result, indent=2))
+    VOL.commit()
     print(json.dumps(result, indent=2), flush=True)
     return result
 
