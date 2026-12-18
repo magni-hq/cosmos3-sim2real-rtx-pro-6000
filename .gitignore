@@ -1,0 +1,5 @@
+.venv*/
+weights/
+out/
+frames/
+__pycache__/
