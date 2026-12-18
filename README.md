@@ -193,16 +193,40 @@ attention. Estimated from the best sustained FP8 rate measured on this card
 (~310 TMAC/s, in the widest fused GEMM), the floor for this model and sampler is
 roughly 100 ms per chunk, so w8 is at about 85% of it.
 
+### Two denoising steps: 40 fps live
+
+The sampler predicts the clean latent at each of 4 noise levels (1, 15/16, 5/6,
+5/8) and re-noises in between, so steps can be skipped without retraining
+(`modal_app/patches/schedule.py`). The first 4 latent frames, which stay pinned,
+keep all 4 steps; later ones use a subset. All with 4 pinned frames:
+
+| Steps | Driving, 832x480, w8 | Robot arm, 640x640 |
+| --- | --- | --- |
+| 4 | 121.2 ms (33.0 fps) | w9 123.9 ms (32.3 fps) |
+| 3 (1, 5/6, 5/8) | 98.2 ms (40.7 fps) | w9 103.1 ms (38.8 fps) |
+| **2 (1, 5/8)** | **77.3 ms (51.7 fps)** | **w10 84.0 ms (47.6 fps), w12 89.0 ms (44.9 fps)** |
+
+On these two clips 2 steps look as good as 4 by eye, including the gripper in
+fast motion. Colour drift matches (blue 8 -> 17 against 8 -> 16), and so does
+flicker, the frame difference at chunk boundaries over that inside chunks
+(`modal_app/flicker.py`: 1.04-1.05 against 1.03-1.04). Other scenes and prompts
+have not been compared.
+
+Live at 40 fps, robot arm, 801 frames (20 s): w10 40.04 fps at 196 ms median
+latency, w12 40.02 fps at 199 ms, both flat. The control video is stepped at 40
+Hz while the model is still told 30 fps.
+
 ## Driving demo in the browser
 
 `modal_app/demo.py` serves `web/`: a procedural city you drive with the keyboard
 on the left, the generated view on the right, with a choice of looks. The page
-renders the city as segmentation, sends it as H.264 at 30 Hz, and gets H.264
+renders the city as segmentation, sends it as H.264 at 40 Hz, and gets H.264
 back over a direct tunnel.
 
-Measured from a laptop over the internet, w8 with 4 pinned frames, 832x480:
-**30 fps (28-32 in every second of a 15 s window), ~325 ms from control frame to
-the returned frame.** One visitor at a time, sessions up to 3 minutes.
+Runs w10 with 4 pinned frames and 2 steps at 832x480. Measured from a laptop over
+the internet: **40 fps in every second of a 45 s drive, ~245 ms
+from control frame to the returned frame** (67 ms connect time to the server). The
+container is pinned near the viewer: one that landed in Seoul added 160 ms. One visitor at a time, sessions up to 3 minutes.
 
 ### Pinned frames stop the drift
 
@@ -225,8 +249,8 @@ The model borrows the segmentation colours: magenta sidewalks come out pink, so
 `web/city.js` uses plausible real ones. Segmentation also beats depth here; with
 depth, trees turn into sculptures on the walls.
 
-Checked by eye in the browser with w9 and 4 pinned frames: Snow stays clean for 36
-s of driving; Rain gives an overcast sky but a mostly dry road. Not tested: longer
+Checked by eye in the browser: Afternoon stays clean for 49 s of driving at 2 steps
+and w10, Snow for 36 s at 4 steps and w9; Rain gives an overcast sky but a mostly dry road. Not tested: longer
 drives, and other scenes than this city.
 
 ## Plan
@@ -261,6 +285,7 @@ modal_app/fuse_check.py      fused vs separate GEMM numerics on real weights
 modal_app/demo.py            live driving demo (cd modal_app && modal run demo.py)
 modal_app/drive_clip.py      render the scripted drive to control clips
 modal_app/drift.py           colour and detail drift of a generated clip
+modal_app/flicker.py         flicker at chunk boundaries
 modal_app/ksplit_bench.py    K-split FP8 GEMMs
 web/                         the demo page and its procedural city (three.js)
 modal_app/patches/           source patches applied to vllm-omni at image build
@@ -275,5 +300,6 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [x] <= 133 ms per chunk with 10 frames of history on the robot scene
 - [ ] 12 frames of history in 133 ms
 - [x] Live 30 fps streaming at 267 ms latency (w8, recorded control clip)
+- [x] Live 40 fps at 196 ms latency (2 steps, w10)
 - [x] Keep object appearance when it leaves and re-enters view (4 pinned frames, robot clip)
-- [x] 30 fps live split-screen demo driven by a simulator in the browser
+- [x] 40 fps live split-screen demo driven by a simulator in the browser

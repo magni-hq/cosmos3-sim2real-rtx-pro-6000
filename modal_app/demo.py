@@ -1,10 +1,10 @@
-"""Live browser demo: drive a simple city, see it photoreal at 30 fps.
+"""Live browser demo: drive a simple city, see it photoreal at 40 fps.
 
     cd modal_app && modal run demo.py
 
 Prints a private link once the model is warm. The page, its scripts and the
 socket go over a Modal tunnel straight to the container: the normal web gateway
-relays each WebSocket message separately and cannot carry 60 a second. The link
+relays each WebSocket message separately and cannot carry 80 a second. The link
 holds a random key, and the container stops after IDLE_MINUTES without a visitor.
 One visitor at a time.
 """
@@ -23,11 +23,14 @@ import modal
 
 from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+w9+s4")
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4")
 KIND, W, H = "segmentation", 832, 480
 MAX_SECONDS = 180
+FPS = 40  # keep in step with web/demo.js
 LIVE_PORT = 9100
 IDLE_MINUTES = 10
+# Near the viewer: unpinned, a container once landed in Seoul and added 200 ms.
+REGION = os.environ.get("COSMOS_DEMO_REGION", "us-east")
 
 image = (
     patched_image.pip_install("fastapi", "websockets")
@@ -121,7 +124,7 @@ class Demo:
         await ws.send_json({"type": "wait", "text": "Starting the scene…"})
         srv = socket.create_server(("127.0.0.1", LIVE_PORT))
         srv.setblocking(False)
-        total = MAX_SECONDS * 30 // 4 * 4 + 1
+        total = MAX_SECONDS * FPS // 4 * 4 + 1
         request = threading.Thread(target=self._quiet_generate, args=(prompt, total), daemon=True)
         request.start()
         try:
@@ -150,8 +153,8 @@ class Demo:
                     await loop.sock_sendall(conn, memoryview(np.ascontiguousarray(frame)).cast("B"))
 
         enc = av.CodecContext.create("libx264", "w")
-        enc.width, enc.height, enc.pix_fmt, enc.time_base = W, H, "yuv420p", Fraction(1, 30)
-        enc.framerate = Fraction(30, 1)
+        enc.width, enc.height, enc.pix_fmt, enc.time_base = W, H, "yuv420p", Fraction(1, FPS)
+        enc.framerate = Fraction(FPS, 1)
         enc.bit_rate, enc.gop_size, enc.max_b_frames = 6_000_000, 60, 0
         enc.options = {"preset": "veryfast", "tune": "zerolatency", "profile": "baseline", "level": "3.1",
                        "maxrate": "6M", "bufsize": "1M"}
@@ -203,6 +206,7 @@ class Demo:
 @app.function(
     image=image, gpu="RTX-PRO-6000", volumes={HF: VOL}, secrets=[modal.Secret.from_name("huggingface")],
     timeout=4 * 3600, max_containers=1, cpu=16, memory=131072,
+    region=REGION,
 )
 def serve(key: str):
     import uvicorn

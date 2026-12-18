@@ -358,8 +358,13 @@ VARIANTS: dict[str, tuple[dict, dict, dict]] = {
 TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_super.safetensors"}
 
 
+# Denoising levels kept after the first 4 latent frames (the full list is 1, .9375, .8333, .625).
+SCHEDULES = {"t3a": "1,0.9375,0.625", "t3b": "1,0.8333333333,0.625", "t3c": "1,0.9375,0.8333333333",
+             "t2a": "1,0.625", "t2b": "1,0.8333333333"}
+
+
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+split][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+split][+t3a|...][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
@@ -372,6 +377,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
             env["COSMOS_FP8_TILES"] = "1"
         elif m == "flash":
             env["COSMOS_FLASH_GQA"] = "1"
+        elif m in SCHEDULES:
+            env["COSMOS_T_LIST"] = SCHEDULES[m]
         elif m == "split":  # needs +fuse+flash
             env["COSMOS_SPLIT_DOWN"] = "1"
             env["COSMOS_FA2_SPLITS"] = "5"
@@ -540,8 +547,8 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
 
 
 @app.function(image=patched_image, **_GPU_FN)
-def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: int = 20, case: str = "example1:depth:640x640") -> dict:
-    """Feed a control clip at a real 30 fps and time every generated frame.
+def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: int = 20, case: str = "example1:depth:640x640", rate: int = 30) -> dict:
+    """Feed a control clip at a real `rate` fps and time every generated frame.
 
     Latency of frame i = time it came back - time control frame i was sent. The
     clip plays forwards and backwards until `seconds` is filled."""
@@ -563,7 +570,7 @@ def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: in
     with av.open(req["control"]) as c:
         clip = [f.reformat(width=w, height=h, format="rgb24").to_ndarray() for f in c.decode(video=0)]
     loop = clip + clip[-2:0:-1]
-    total = seconds * 30 // 4 * 4 + 1
+    total = seconds * rate // 4 * 4 + 1
     control = [loop[i % len(loop)] for i in range(total + 3)]
 
     stage_over, mc_over, extra_over, var_env = _resolve_variant(variant)
@@ -578,7 +585,7 @@ def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: in
                  COSMOS_CHUNK_LOG=str(chunk_log), **var_env),
         stdout=log, stderr=subprocess.STDOUT,
     )
-    result: dict = {"variant": variant, "case": case, "frames": total}
+    result: dict = {"variant": variant, "case": case, "rate": rate, "frames": total}
 
     def post(frames: int, tag: str):
         e = dict({"resolution": "480", key: {"control_path": req["control"]}}, **extra_over,
@@ -606,7 +613,7 @@ def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: in
         def feed():
             t0 = time.perf_counter()
             for i, frame in enumerate(control):
-                wait = t0 + i / 30 - time.perf_counter()
+                wait = t0 + i / rate - time.perf_counter()
                 if wait > 0:
                     time.sleep(wait)
                 sent[i] = time.perf_counter()
@@ -634,12 +641,12 @@ def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: in
             output_fps=round((total - 5) / (got[-1] - got[4]), 2),
             latency_ms=dict(median=round(statistics.median(half), 1), p95=round(sorted(half)[int(0.95 * len(half))], 1),
                             max=round(max(half), 1)),
-            latency_by_second_ms=[round(statistics.median(lat[i:i + 30]), 1) for i in range(0, total - 1, 30)],
+            latency_by_second_ms=[round(statistics.median(lat[i:i + rate]), 1) for i in range(0, total - 1, rate)],
             chunk_gap_ms=dict(median=round(statistics.median(gaps), 1), p95=round(sorted(gaps)[int(0.95 * len(gaps))], 1),
                               max=round(max(gaps), 1)),
         )
         with av.open(str(outdir / "live_split.mp4"), "w") as c:
-            st = c.add_stream("libx264", rate=30)
+            st = c.add_stream("libx264", rate=rate)
             st.width, st.height, st.pix_fmt = 2 * w, h, "yuv420p"
             st.options = {"crf": "18"}
             for a, b in zip(control, frames):

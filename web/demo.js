@@ -1,10 +1,10 @@
 // Browser side of the live demo: run the sim, stream control frames to the
-// model at 30 Hz, and play back what it returns. Frame i out matches frame i in.
+// model at a fixed rate, and play back what it returns. Frame i out matches frame i in.
 import * as THREE from 'three';
 import { City, Car, scriptedPose } from './city.js';
 
-const W = 832, H = 480, FPS = 30;
-const MAX_AHEAD = 18;  // frames sent but not returned yet; the sim pauses beyond this
+const W = 832, H = 480, FPS = 40;  // control and playback rate; keep in step with modal_app/demo.py
+const MAX_AHEAD = 22;  // frames sent but not returned yet; the sim pauses beyond this
 const STREET = 'The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. '
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
   + 'stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. ';
@@ -152,7 +152,7 @@ class Session {
 
   tick(now) {
     if (!this.live) return;
-    // Frames arrive four at a time; play them at an even 30 Hz.
+    // Frames arrive four at a time; play them at an even rate.
     if (this.queue.length && now >= (this.show ?? 0)) {
       while (this.queue.length > 9) this.queue.shift().close();
       const bmp = this.queue.shift();

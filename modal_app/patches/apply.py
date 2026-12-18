@@ -137,8 +137,24 @@ PATCHES += [
     ),
 ]
 
+PATCHES += [
+    (
+        "pipeline_cosmos3_nano_sim_bimanual.py",
+        # Optional shorter denoising schedule (COSMOS_T_LIST).
+        "        chunk_frames = chunk_end - chunk_start\n        noise_generator",
+        "        chunk_frames = chunk_end - chunk_start\n        self._sample_chunk_start = chunk_start\n        noise_generator",
+    ),
+    (
+        "pipeline_cosmos3_nano_sim_bimanual.py",
+        "        try:\n            self.scheduler.set_timesteps(\n                sigmas=list(self.manifest.t_list),\n",
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import schedule\n\n"
+        "        try:\n            self.scheduler.set_timesteps(\n"
+        "                sigmas=schedule.sigmas(self.manifest.t_list, getattr(self, \"_sample_chunk_start\", 0)),\n",
+    ),
+]
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py", "schedule.py"]
 
 
 def main(root: str) -> None:
