@@ -32,3 +32,28 @@ def encode(video: torch.Tensor, *, device, dtype) -> torch.Tensor:
     model = _load(str(device))
     x = video.to(device=device, dtype=torch.float16).add(1).div(2).permute(0, 2, 1, 3, 4)
     return model.encode_video(x, show_progress_bar=False).permute(0, 2, 1, 3, 4).to(dtype)
+
+
+class ChunkEncoder:
+    """Streaming encode, 4 frames -> 1 latent per call. Equals `encode` on the whole
+    clip, but runs the frames as one batch and carries each MemBlock's last input."""
+
+    def __init__(self, device):
+        self.model = _load(str(device))
+        self.memory: dict = {}
+
+    @torch.no_grad()
+    def __call__(self, frames: torch.Tensor) -> torch.Tensor:
+        """[4, 3, H, W] in [0, 1] -> [1, 48, H/16, W/16]."""
+        from .taehv import MemBlock
+
+        x = self.model.preprocess_input_frames(frames[None])[0]
+        for i, layer in enumerate(self.model.encoder):
+            if isinstance(layer, MemBlock):
+                last = self.memory.get(i)
+                past = torch.cat((torch.zeros_like(x[:1]) if last is None else last, x[:-1]))
+                self.memory[i] = x[-1:].clone()
+                x = layer(x, past)
+            else:
+                x = layer(x)  # TPool folds consecutive frames itself
+        return x

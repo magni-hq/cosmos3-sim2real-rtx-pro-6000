@@ -530,6 +530,133 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
     return summary
 
 
+@app.function(image=patched_image, **_GPU_FN)
+def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: int = 20, case: str = "example1:depth:640x640") -> dict:
+    """Feed a control clip at a real 30 fps and time every generated frame.
+
+    Latency of frame i = time it came back - time control frame i was sent. The
+    clip plays forwards and backwards until `seconds` is filled."""
+    import socket
+    import statistics
+
+    import av
+    import numpy as np
+    import requests
+
+    cfg = MODELS["transfer"]
+    snap = _snapshot(cfg["repo"])
+    ex, kind, size = case.split(":")
+    req = _transfer_requests(snap, [(ex, kind, size)])[0]
+    key = {"segmentation": "seg"}.get(kind, kind)
+    w, h = map(int, size.split("x"))
+    outdir = Path(HF) / "results" / "live" / time.strftime("%Y%m%d-%H%M%S")
+    outdir.mkdir(parents=True, exist_ok=True)
+    with av.open(req["control"]) as c:
+        clip = [f.reformat(width=w, height=h, format="rgb24").to_ndarray() for f in c.decode(video=0)]
+    loop = clip + clip[-2:0:-1]
+    total = seconds * 30 // 4 * 4 + 1
+    control = [loop[i % len(loop)] for i in range(total + 3)]
+
+    stage_over, mc_over, extra_over, var_env = _resolve_variant(variant)
+    deploy = outdir / "deploy.yaml"
+    _write_deploy(deploy, stage_over, mc_over)
+    chunk_log = outdir / "chunks.jsonl"
+    log = open(outdir / "server.log", "w")
+    proc = subprocess.Popen(
+        ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
+         "--deploy-config", str(deploy), "--no-guardrails", "--port", "8000"],
+        env=dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"], COSMOS_LIVE_PORT="9100",
+                 COSMOS_CHUNK_LOG=str(chunk_log), **var_env),
+        stdout=log, stderr=subprocess.STDOUT,
+    )
+    result: dict = {"variant": variant, "case": case, "frames": total}
+
+    def post(frames: int, tag: str):
+        e = dict({"resolution": "480", key: {"control_path": req["control"]}}, **extra_over,
+                 session_id=tag, reset=True, close_session=True)
+        form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size, "num_frames": str(frames),
+                "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}
+        r = requests.post("http://127.0.0.1:8000/v1/videos/sync", data=form, timeout=7200)
+        if not r.ok:
+            print("request failed:", r.text[:800], flush=True)
+        return r
+
+    try:
+        _wait_ready(proc, 8000)
+        for i in range(2):  # offline warmup: nobody listens on the live port yet
+            post(121, f"warm{i}").raise_for_status()
+        srv = socket.create_server(("127.0.0.1", 9100))
+        srv.settimeout(60)
+        poster = threading.Thread(target=post, args=(total, "live"), daemon=True)
+        poster.start()
+        conn, _ = srv.accept()
+        conn.settimeout(60)
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sent = [0.0] * len(control)
+
+        def feed():
+            t0 = time.perf_counter()
+            for i, frame in enumerate(control):
+                wait = t0 + i / 30 - time.perf_counter()
+                if wait > 0:
+                    time.sleep(wait)
+                sent[i] = time.perf_counter()
+                conn.sendall(memoryview(frame).cast("B"))
+
+        threading.Thread(target=feed, daemon=True).start()
+        got, frames = [], []
+        n = h * w * 3
+        for _ in range(total):
+            buf = bytearray(n)
+            view = memoryview(buf)
+            while view:
+                k = conn.recv_into(view)
+                if k == 0:
+                    raise RuntimeError("model closed the live stream")
+                view = view[k:]
+            got.append(time.perf_counter())
+            frames.append(np.frombuffer(buf, np.uint8).reshape(h, w, 3))
+        poster.join(120)
+        lat = [1000 * (b - a) for a, b in zip(sent, got)]
+        half = lat[len(lat) // 2:]
+        arrivals = got[5::4]  # last frame of each chunk
+        gaps = [1000 * (b - a) for a, b in zip(arrivals, arrivals[1:])]
+        result.update(
+            output_fps=round((total - 5) / (got[-1] - got[4]), 2),
+            latency_ms=dict(median=round(statistics.median(half), 1), p95=round(sorted(half)[int(0.95 * len(half))], 1),
+                            max=round(max(half), 1)),
+            latency_by_second_ms=[round(statistics.median(lat[i:i + 30]), 1) for i in range(0, total - 1, 30)],
+            chunk_gap_ms=dict(median=round(statistics.median(gaps), 1), p95=round(sorted(gaps)[int(0.95 * len(gaps))], 1),
+                              max=round(max(gaps), 1)),
+        )
+        with av.open(str(outdir / "live_split.mp4"), "w") as c:
+            st = c.add_stream("libx264", rate=30)
+            st.width, st.height, st.pix_fmt = 2 * w, h, "yuv420p"
+            st.options = {"crf": "18"}
+            for a, b in zip(control, frames):
+                for pkt in st.encode(av.VideoFrame.from_ndarray(np.hstack([a, b]), format="rgb24")):
+                    c.mux(pkt)
+            for pkt in st.encode():
+                c.mux(pkt)
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = repr(exc)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(90)
+        except Exception:
+            proc.kill()
+        log.close()
+    if "error" in result:
+        errs = [x for x in (outdir / "server.log").read_text().splitlines() if "rror" in x or "File " in x]
+        print("\n".join(errs[-40:]), flush=True)
+    result["outdir"] = str(outdir)
+    (outdir / "result.json").write_text(json.dumps(result, indent=2))
+    VOL.commit()
+    print(json.dumps(result), flush=True)
+    return result
+
+
 def _kernel_bucket(name: str) -> str:
     n = name.lower()
     if any(s in n for s in ("flash", "fmha", "attention", "attn", "sdpa", "softmax")):

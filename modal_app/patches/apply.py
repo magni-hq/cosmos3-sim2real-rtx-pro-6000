@@ -114,8 +114,28 @@ PATCHES += [
     ),
 ]
 
+PATCHES += [
+    (
+        "pipeline_cosmos3_nano_sim_transfer.py",
+        # Optional live control input (COSMOS_LIVE_PORT).
+        '        source_video = additional.get("preprocessed_transfer_video") if isinstance(additional, Mapping) else None\n',
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import live_bridge\n\n"
+        "        live = live_bridge.open_session(geometry, self.device, self.sampling_dtype)\n"
+        "        if live is not None:\n"
+        "            return _TransferConditioning(request=request, control_latents=live)\n"
+        '        source_video = additional.get("preprocessed_transfer_video") if isinstance(additional, Mapping) else None\n',
+    ),
+    (
+        "decode_overlap.py",
+        "            video = self.decode(latents).clamp(-1, 1)\n",
+        "            video = self.decode(latents).clamp(-1, 1)\n"
+        "            from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import live_bridge\n\n"
+        "            live_bridge.publish(video)\n",
+    ),
+]
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py"]
 
 
 def main(root: str) -> None:

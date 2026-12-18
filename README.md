@@ -132,7 +132,8 @@ Flash attention: at 400 query tokens PyTorch's flash kernel takes 187-265 us
 exact math (`modal_app/attn_bench.py`). Broadcasting each K/V group over its
 query heads with stride 0 avoids copying K/V (`modal_app/patches/flash_gqa.py`).
 
-The w8 setup without flash attention on the person clips at 832x480: 131.0 ms (30.5
+The w10 setup (all columns) on the person clips at 832x480: 132.0 ms on depth,
+131.8 ms on segmentation (30.3 fps). The w8 setup without flash attention on the person clips at 832x480: 131.0 ms (30.5
 fps) on depth, 127.9 ms (31.3 fps) on segmentation. Remaining quality gap:
 in fast motion the gripper (robot clip) smears clearly at w8, wobbles a little at
 w10, and is close to the BF16 baseline at w12.
@@ -155,6 +156,25 @@ FP8 at this token count (34 vs 32 us for 4096->4096).
 - TAEHV encoder: 1.07 vs ~17.5 ms per latent, cosine 0.995 to the Wan latents
   on depth (`modal_app/encoder_check.py`). It sees 3 frames ahead, which adds
   ~100 ms of input latency when live.
+
+## Live streaming
+
+`modal_app/cosmos_bench.py::live` feeds a control clip at a real 30 fps over a
+local socket and times every generated frame (`modal_app/patches/live_bridge.py`).
+Robot arm, depth, 640x640, 601 frames (20 s), driver on the same machine:
+
+| History | Output fps | Chunk gap (median / p95) | Latency, control in -> frame out |
+| --- | --- | --- | --- |
+| w8 | **29.96** | 133.3 / 135.9 ms | **267 ms median, 330 ms p95, flat over 20 s** |
+| w10 | 28.96 | 138.0 / 139.5 ms | grows from 272 to 830 ms: not real time |
+
+About 200 ms of the latency is inherent: a chunk covers 4 frames and the TAEHV
+encoder looks 3 frames ahead. Network, video encoding and display are not
+included. Live costs ~5-7 ms per chunk more than the offline runs above.
+
+The scene stays stable for 20 s, but with ~1 s of history the model forgets how
+something looked once it leaves view: after 19 s the yellow and black gripper
+returns pink (w8 and w10).
 
 ## Plan
 
@@ -196,4 +216,6 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [x] <= 133 ms per chunk (short history, person clips)
 - [x] <= 133 ms per chunk with 10 frames of history on the robot scene
 - [ ] 12 frames of history in 133 ms
-- [ ] 30 fps live split-screen demo
+- [x] Live 30 fps streaming at 267 ms latency (w8, recorded control clip)
+- [ ] Keep object appearance when it leaves and re-enters view
+- [ ] 30 fps live split-screen demo driven by a simulator in the browser
