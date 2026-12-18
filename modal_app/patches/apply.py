@@ -93,8 +93,29 @@ PATCHES.append(
     )
 )
 
+PATCHES += [
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        # Optional flash attention for the dense K/V path (COSMOS_FLASH_GQA=1).
+        "            joint_k, joint_v = dense_joint_kv\n",
+        "            joint_k, joint_v = dense_joint_kv\n"
+        "            from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import flash_gqa\n\n"
+        "            attend = flash_gqa.attend if flash_gqa.ENABLED else self.attn\n",
+    ),
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        "                output = self.attn(q, joint_k[:, :end], joint_v[:, :end])\n",
+        "                output = attend(q, joint_k[:, :end], joint_v[:, :end])\n",
+    ),
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        "                    self.attn(\n                        q[:, frame * tokens_per_frame",
+        "                    attend(\n                        q[:, frame * tokens_per_frame",
+    ),
+]
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py"]
 
 
 def main(root: str) -> None:

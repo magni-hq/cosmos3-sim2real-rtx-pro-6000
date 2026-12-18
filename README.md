@@ -114,24 +114,30 @@ The history is the cause, not the other speedups: NVIDIA's BF16 config cut to w6
 mangles the gripper too, while Fast with full history is clean. w8 has slight
 smearing in fast motion, w12 is nearly clean.
 
-### Fused projections: w8 at 30 fps
+### Fused projections and flash attention: w10 at 30 fps
 
 At 390-400 tokens, vLLM's FP8 kernels leave most of the 188 SMs idle
 (`modal_app/gemm_bench.py`): 4096->1024 costs 32 us, the same as 4096->2048.
 Fusing the projections that share an input (Q/K/V, and gate/up in the MLP) runs
 the same math in fewer, wider GEMMs (`modal_app/patches/fused_linear.py`).
 
-| Robot arm, 640x640 | Fast | + fused | + 64-row tiles |
-| --- | --- | --- | --- |
-| w8 | 144.7 ms | 132.0-133.3 ms | **129.3 ms (30.9 fps)** |
-| w10 | - | 143.4 ms | 140.7 ms |
-| w12 | 168.4 ms | 154.9 ms | 152.2 ms |
+| Robot arm, 640x640 | Fast | + fused | + 64-row tiles | + flash attention |
+| --- | --- | --- | --- | --- |
+| w8 | 144.7 ms | 132.0-133.3 ms | 129.3 ms | 121.6 ms (32.9 fps) |
+| w10 | - | 143.4 ms | 140.7 ms | **131.3 ms (30.5 fps)** |
+| w12 | 168.4 ms | 154.9 ms | 152.2 ms | 139.4 ms (28.7 fps) |
 
-The same w8 setup (fused + tiles) on the person clips at 832x480: 131.0 ms (30.5
-fps) on depth, 127.9 ms (31.3 fps) on segmentation. Remaining quality gap: in
-fast motion the gripper (robot clip) smears clearly, and hands look soft.
+Flash attention: at 400 query tokens PyTorch's flash kernel takes 187-265 us
+(w8-w12) against 225-327 us for the default cuDNN one, at the same error versus
+exact math (`modal_app/attn_bench.py`). Broadcasting each K/V group over its
+query heads with stride 0 avoids copying K/V (`modal_app/patches/flash_gqa.py`).
 
-The last column replaces the two fused GEMMs with our own CUTLASS builds
+The w8 setup without flash attention on the person clips at 832x480: 131.0 ms (30.5
+fps) on depth, 127.9 ms (31.3 fps) on segmentation. Remaining quality gap:
+in fast motion the gripper (robot clip) smears clearly at w8, wobbles a little at
+w10, and is close to the BF16 baseline at w12.
+
+The tiles column replaces the two fused GEMMs with our own CUTLASS builds
 (`modal_app/kernels/fp8_gemm.cu`, tiles 64x256 and 64x192) below 512 tokens.
 
 The fused GEMMs are bit-exact on real weights (`modal_app/fuse_check.py`), and
@@ -177,6 +183,7 @@ modal_app/cosmos_bench.py    Modal RTX PRO 6000: baselines, variant sweeps, prof
 modal_app/encoder_check.py   TAEHV encoder vs Wan VAE on the sample controls
 modal_app/gemm_bench.py      FP8 vs NVFP4 GEMM time at DiT shapes
 modal_app/tile_bench.py      custom-tile FP8 kernels (kernels/fp8_gemm.cu) vs vLLM's
+modal_app/attn_bench.py      flash vs cuDNN attention at DiT shapes
 modal_app/fuse_check.py      fused vs separate GEMM numerics on real weights
 modal_app/patches/           source patches applied to vllm-omni at image build
 ```
@@ -187,6 +194,6 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [x] Profile per chunk
 - [x] FP8 / CUDA graphs / SageAttention: fps and quality
 - [x] <= 133 ms per chunk (short history, person clips)
-- [x] <= 133 ms per chunk with 8 frames of history on the robot scene
-- [ ] Headroom: custom-tile FP8 kernels, 10-12 frames of history
+- [x] <= 133 ms per chunk with 10 frames of history on the robot scene
+- [ ] 12 frames of history in 133 ms
 - [ ] 30 fps live split-screen demo
