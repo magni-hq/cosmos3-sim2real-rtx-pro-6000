@@ -23,7 +23,7 @@ import modal
 
 from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w8+s4")
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+w9+s4")
 KIND, W, H = "segmentation", 832, 480
 MAX_SECONDS = 180
 LIVE_PORT = 9100

@@ -165,16 +165,33 @@ Robot arm, depth, 640x640, 601 frames (20 s), driver on the same machine:
 
 | History | Output fps | Chunk gap (median / p95) | Latency, control in -> frame out |
 | --- | --- | --- | --- |
-| w8 | **29.96** | 133.3 / 135.9 ms | **267 ms median, 330 ms p95, flat over 20 s** |
-| w10 | 28.96 | 138.0 / 139.5 ms | grows from 272 to 830 ms: not real time |
+| w8, 1 pinned, no split kernels | 29.96 | 133.3 / 135.9 ms | 267 ms median, flat over 20 s |
+| **w9, 4 pinned** | **29.95** | 133.3 / 137.9 ms | **276 ms median, 334 ms p95, flat over 20 s** |
+| w10, 1 pinned | 29.94 | 133.3 / 136.3 ms | 277 ms median, flat over 20 s |
+| w10, 4 pinned | 29.63 | 134.7 / 137.9 ms | grows from 271 to 502 ms: just misses |
+
+w10 costs the same with 1 or 4 pinned frames; the two runs were on different
+machines, so w10 sits right on the limit and w9 is the safe choice.
 
 About 200 ms of the latency is inherent: a chunk covers 4 frames and the TAEHV
 encoder looks 3 frames ahead. Network, video encoding and display are not
 included. Live costs ~5-7 ms per chunk more than the offline runs above.
 
-The scene stays stable for 20 s, but with ~1 s of history the model forgets how
-something looked once it leaves view: after 19 s the yellow and black gripper
-returns pink (w8 and w10).
+Pinning 4 first frames also keeps appearance when something leaves view: with
+one pinned frame the yellow and black gripper returns pink after 19 s, with four
+it returns yellow.
+
+### Split kernels, and how much is left
+
+`+split` uses FlashAttention 2 with each query block's keys split over 5 work
+units, and a K-split GEMM for the MLP down-projection of the merged commit
+(`modal_app/ksplit_bench.py`). Driving clip, 832x480: w8 123.0 -> 118.0 ms (33.9
+fps), w10 125.0 ms (32.0 fps).
+
+In the profile, kernels now fill nearly the whole chunk: 67% GEMM, 27%
+attention. Estimated from the best sustained FP8 rate measured on this card
+(~310 TMAC/s, in the widest fused GEMM), the floor for this model and sampler is
+roughly 100 ms per chunk, so w8 is at about 85% of it.
 
 ## Driving demo in the browser
 
@@ -208,8 +225,8 @@ The model borrows the segmentation colours: magenta sidewalks come out pink, so
 `web/city.js` uses plausible real ones. Segmentation also beats depth here; with
 depth, trees turn into sculptures on the walls.
 
-Not tested: sessions longer than about 20 s of continuous driving by eye, and
-the 4 pinned frames on the robot clip.
+Not tested: more than about 20 s of continuous driving, and
+other scenes than this city.
 
 ## Plan
 
@@ -257,5 +274,5 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [x] <= 133 ms per chunk with 10 frames of history on the robot scene
 - [ ] 12 frames of history in 133 ms
 - [x] Live 30 fps streaming at 267 ms latency (w8, recorded control clip)
-- [ ] Keep object appearance when it leaves and re-enters view
+- [x] Keep object appearance when it leaves and re-enters view (4 pinned frames, robot clip)
 - [x] 30 fps live split-screen demo driven by a simulator in the browser

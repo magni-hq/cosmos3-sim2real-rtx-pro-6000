@@ -48,11 +48,29 @@ class FusedFp8Linear(nn.Module):
         return out.view(*x.shape[:-1], -1).split(self.widths, dim=-1)
 
 
+class SplitFp8Linear(nn.Module):
+    """A single FP8 projection that uses the K-split kernel above MAX_TOKENS."""
+
+    def __init__(self, layer, splits: int = 4):
+        super().__init__()
+        self.layer, self.splits = layer, splits
+        self.quant_fp8 = layer.quant_method.fp8_linear.quant_fp8
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x2 = x.view(-1, x.shape[-1])
+        if x2.shape[0] <= tiled_gemm.MAX_TOKENS:
+            return self.layer(x)
+        x_q, x_s = self.quant_fp8(x2, None, None)
+        parts = tiled_gemm.fp8_gemm_ksplit(x_q, self.layer.weight.t(), self.splits)
+        return (parts.float().sum(0) * x_s * self.layer.weight_scale).to(x.dtype).view(*x.shape[:-1], -1)
+
+
 class FusedGatedMLP(nn.Module):
     def __init__(self, mlp):
         super().__init__()
         self.gate_up = FusedFp8Linear([mlp.gate_proj, mlp.up_proj], tile_n=192)
-        self.down_proj = mlp.down_proj
+        split = os.environ.get("COSMOS_SPLIT_DOWN") == "1"
+        self.down_proj = SplitFp8Linear(mlp.down_proj) if split else mlp.down_proj
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         gate, up = self.gate_up(x)

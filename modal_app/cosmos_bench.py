@@ -75,7 +75,8 @@ tile_base = (
     image.run_commands("git clone https://github.com/NVIDIA/cutlass.git /opt/cutlass", f"git -C /opt/cutlass checkout {CUTLASS_SHA}")
     .add_local_file(str(Path(__file__).parent / "kernels" / "fp8_gemm.cu"), "/opt/cosmos_kernels/fp8_gemm.cu", copy=True)
     .run_commands(
-        *(f"{NVCC} -DTILE_M=64 -DTILE_N={n} /opt/cosmos_kernels/fp8_gemm.cu -o /opt/cosmos_kernels/fp8_64x{n}.so" for n in (192, 256))
+        *(f"{NVCC} -DTILE_M=64 -DTILE_N={n} /opt/cosmos_kernels/fp8_gemm.cu -o /opt/cosmos_kernels/fp8_64x{n}.so" for n in (192, 256)),
+        f"{NVCC} -DTILE_M=128 -DTILE_N=128 /opt/cosmos_kernels/fp8_gemm.cu -o /opt/cosmos_kernels/fp8_128x128.so",
     )
 )
 patched_image = _with_patches(tile_base)
@@ -358,7 +359,7 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+split][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
@@ -371,6 +372,9 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
             env["COSMOS_FP8_TILES"] = "1"
         elif m == "flash":
             env["COSMOS_FLASH_GQA"] = "1"
+        elif m == "split":  # needs +fuse+flash
+            env["COSMOS_SPLIT_DOWN"] = "1"
+            env["COSMOS_FA2_SPLITS"] = "5"
         elif m == "tenc":
             env["COSMOS_TAEHV_ENC_CKPT"] = TAEHV_CKPTS["tae"]
         elif m[0] == "s" and m[1:].isdigit():  # pinned first frames; after +wN, which sets 1
