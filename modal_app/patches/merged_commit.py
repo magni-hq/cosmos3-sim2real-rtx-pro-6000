@@ -27,32 +27,61 @@ def enabled() -> bool:
     return os.environ.get("COSMOS_MERGE_COMMITS") == "1"
 
 
-def trim_keep_tail(history, *, tokens_per_frame: int, window_frames: int, sink_frames: int, dense_cache=None) -> None:
-    """Like upstream `_trim_transfer_history`, but the history ends with an
-    unpaired C_t, so keep sinks + (W - S - 2) complete pairs + that C_t. The
-    merged forward then adds G_t and C_{t+1}, giving upstream's 2(W - 1) + 1
-    committed frames and staying inside the reserved dense buffer."""
-    if window_frames < sink_frames + 2:
+def control_keep() -> int | None:
+    """COSMOS_CONTROL_KEEP=K: keep only the last K past control frames (plus sinks).
+
+    Every past frame holds two spans, its control C_f and its generated latent
+    G_f. Dropping old C_f makes a past frame half as expensive to remember."""
+    value = os.environ.get("COSMOS_CONTROL_KEEP")
+    if not value:
+        return None
+    if int(value) < 1:
+        raise ValueError("COSMOS_CONTROL_KEEP must be >= 1: G_t's commit needs C_t")
+    return int(value)
+
+
+def plan_keep(layout, *, frame: int, window: int, sinks: int, controls: int | None) -> list[int]:
+    """Indices of the history spans to keep before the merged forward [G_t, C_{t+1}].
+
+    `layout` lists the (kind, frame) of each span and ends with C_t, t = frame.
+    Keeps the sinks and the last W - S - 2 past frames; with controls=None the
+    next denoise sees upstream's 2W spans, otherwise W + S + 1 + K."""
+    if window < sinks + 2:
         raise ValueError("Merged commits need window_frames >= sink_frames + 2")
-    sink_tokens = 2 * sink_frames * tokens_per_frame
-    recent_tokens = 2 * (window_frames - sink_frames - 2) * tokens_per_frame + tokens_per_frame
-    for layer_idx, (key, value) in enumerate(history):
-        if key.shape[1] <= sink_tokens + recent_tokens:
-            continue
+    oldest = frame - (window - sinks - 2)
+    return [
+        i
+        for i, (kind, f) in enumerate(layout)
+        if f < sinks or (f >= oldest and (kind == "G" or controls is None or f > frame - controls))
+    ]
 
-        def select(tensor: torch.Tensor) -> torch.Tensor:
-            prefix = tensor[:, :sink_tokens]
-            return torch.cat((prefix, tensor[:, -recent_tokens:]), dim=1)
 
-        if dense_cache is None:
-            history[layer_idx] = (select(key), select(value))
+def select_spans(history, keep: list[int], count: int, *, tokens_per_frame: int, dense_cache=None) -> None:
+    """Compact every layer's K/V to the kept spans. RoPE positions stay absolute."""
+    tpf = tokens_per_frame
+    if history[0][0].shape[1] != count * tpf:
+        raise ValueError(f"History has {history[0][0].shape[1]} tokens, layout expects {count * tpf}")
+    if len(keep) == count:
+        return
+    first = next(i for i, k in enumerate(keep) if i != k)  # spans before this do not move
+    runs: list[list[int]] = []
+    for k in keep[first:]:
+        if runs and runs[-1][1] == k:
+            runs[-1][1] = k + 1
         else:
-            end = dense_cache.text_length + sink_tokens + recent_tokens
-            for buffer, source in zip(dense_cache.kv[layer_idx], (key, value)):
-                buffer[:, end - recent_tokens : end].copy_(source[:, -recent_tokens:].clone())
-            history[layer_idx] = tuple(buffer[:, dense_cache.text_length : end] for buffer in dense_cache.kv[layer_idx])
+            runs.append([k, k + 1])
+    for layer_idx, pair in enumerate(history):
+        moved = [torch.cat([t[:, a * tpf : b * tpf] for a, b in runs], dim=1) for t in pair]
+        if dense_cache is None:
+            history[layer_idx] = tuple(torch.cat((t[:, : first * tpf], m), dim=1) for t, m in zip(pair, moved))
+        else:
+            base = dense_cache.text_length
+            end = base + len(keep) * tpf
+            for buffer, m in zip(dense_cache.kv[layer_idx], moved):
+                buffer[:, base + first * tpf : end].copy_(m)
+            history[layer_idx] = tuple(buffer[:, base:end] for buffer in dense_cache.kv[layer_idx])
     if dense_cache is not None:
-        dense_cache.history_length = history[0][0].shape[1]
+        dense_cache.history_length = len(keep) * tpf
 
 
 def run_chunk(
@@ -78,6 +107,11 @@ def run_chunk(
     key = getattr(state, "session_id", "default")
     if chunk_start == 0:
         pending_store.pop(key, None)
+    layouts = pipe.__dict__.setdefault("_merged_layout", {})
+    if chunk_start == 0:
+        layouts.clear()  # dense execution admits one session at a time
+        layouts[key] = []
+    layout = layouts[key]
     pending = pending_store.pop(key, None)
     window = conditioning.request.window_frames
     sinks = conditioning.request.sink_frames
@@ -88,14 +122,11 @@ def run_chunk(
     history = state.dense_kv_by_branch.get(pipe._MAIN_BRANCH)
     if pending is not None and pending[1] == chunk_start - 1:
         latent, frame_idx = pending
-        if history is not None:
-            trim_keep_tail(
-                history,
-                tokens_per_frame=geometry.vision_tokens_per_frame,
-                window_frames=window,
-                sink_frames=sinks,
-                dense_cache=state.dense_attention,
-            )
+        keep = plan_keep(layout, frame=frame_idx, window=window, sinks=sinks, controls=control_keep())
+        select_spans(
+            history, keep, len(layout), tokens_per_frame=geometry.vision_tokens_per_frame, dense_cache=state.dense_attention
+        )
+        layout[:] = [layout[i] for i in keep]
         with pipe._timed_tick_stage(tick_durations, "merged_commit_s", enabled=measure_tick_latency):
             pipe._transformer_forward(
                 state,
@@ -107,24 +138,17 @@ def run_chunk(
                 frame_causal=True,
                 **common,
             )
+        layout += [("G", frame_idx), ("C", chunk_start)]
+    elif chunk_start:
+        # Only the last chunk commits eagerly, so a later chunk always has a pending frame.
+        raise RuntimeError(f"Merged commits lost the pending latent before frame {chunk_start}")
     else:
-        if pending is not None:  # not adjacent: fall back to two separate commits
-            pipe._commit_clean_frame(state, pending[0], frame_idx=pending[1], **common)
-        # Upstream order: trim complete pairs, then commit C_t.
-        upstream = __import__(type(pipe).__module__, fromlist=["_trim_transfer_history"])
-        if history is not None:
-            upstream._trim_transfer_history(
-                history,
-                tokens_per_frame=geometry.vision_tokens_per_frame,
-                window_frames=window,
-                sink_frames=sinks,
-                dense_cache=state.dense_attention,
-            )
         with pipe._timed_tick_stage(tick_durations, "control_cache_commit_s", enabled=measure_tick_latency):
             pipe._transformer_forward(
                 state, control_chunk, zero_t, frame_start=chunk_start,
                 condition_vision=True, commit_current=True, **common,
             )
+        layout.append(("C", chunk_start))
 
     clean_chunk = pipe._denoise_chunk(
         state,
