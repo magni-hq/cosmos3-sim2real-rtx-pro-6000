@@ -225,8 +225,9 @@ The model borrows the segmentation colours: magenta sidewalks come out pink, so
 `web/city.js` uses plausible real ones. Segmentation also beats depth here; with
 depth, trees turn into sculptures on the walls.
 
-Not tested: more than about 20 s of continuous driving, and
-other scenes than this city.
+Checked by eye in the browser with w9 and 4 pinned frames: Snow stays clean for 36
+s of driving; Rain gives an overcast sky but a mostly dry road. Not tested: longer
+drives, and other scenes than this city.
 
 ## Plan
 
