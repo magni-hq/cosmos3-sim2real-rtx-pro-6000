@@ -130,7 +130,10 @@ PATCHES += [
         "            video = self.decode(latents).clamp(-1, 1)\n",
         "            video = self.decode(latents).clamp(-1, 1)\n"
         "            from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import live_bridge\n\n"
-        "            live_bridge.publish(video)\n",
+        "            if live_bridge.publish(video):\n"
+        "                # Already sent: keep only the shape, not every frame of a long session.\n"
+        "                self.outputs.append(torch.zeros(1, dtype=video.dtype).expand(video.shape))\n"
+        "                return\n",
     ),
 ]
 

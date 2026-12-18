@@ -68,6 +68,29 @@ def bench():
         with torch.nn.attention.sdpa_kernel(flash):
             return F.scaled_dot_product_attention(q, k, v).permute(2, 0, 1, 3).reshape(1, m, 32, 128)
 
+    import vllm.vllm_flash_attn  # noqa: F401  registers _vllm_fa2_C
+
+    def fa2(splits):
+        """vLLM's FlashAttention 2 KV-cache path, native GQA, keys split over `splits` units."""
+        def run(q, k, v):
+            return torch.ops._vllm_fa2_C.fwd_kvcache(
+                q, k, v, None, None, None, None, None, None, None, None, None, None,
+                128**-0.5, False, -1, -1, 0.0, False, splits)[0]
+        run.__name__ = f"fa2kv_s{splits}"
+        return run
+
+    def fa2_grouped(splits):
+        """Same kernel on flash_grouped's layout: K/V groups as batch, stride-0 heads."""
+        def run(q, k, v):
+            m, n = q.shape[1], k.shape[1]
+            q = q.view(m, 8, 4, 128).transpose(0, 1)
+            k, v = (t[0].transpose(0, 1).unsqueeze(2).expand(8, n, 4, 128) for t in (k, v))
+            return torch.ops._vllm_fa2_C.fwd_kvcache(
+                q, k, v, None, None, None, None, None, None, None, None, None, None,
+                128**-0.5, False, -1, -1, 0.0, False, splits)[0].transpose(0, 1).reshape(1, m, 32, 128)
+        run.__name__ = f"fa2grp_s{splits}"
+        return run
+
     for w in (8, 10, 12):
         for m in (390, 400):
             n = 450 + 2 * w * m
@@ -77,7 +100,7 @@ def bench():
             with torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH):
                 ref = F.scaled_dot_product_attention(q.float().transpose(1, 2), kk, vv).transpose(1, 2)
             row = {}
-            for f in (cudnn_gqa, cudnn_fused, flash_grouped):
+            for f in (cudnn_fused, flash_grouped, *(fa2(x) for x in (4, 5, 6, 7)), *(fa2_grouped(x) for x in (1, 3, 4, 5, 6, 7))):
                 try:
                     err = ((f(q, k, v).float() - ref).norm() / ref.norm()).item()
                     row[f.__name__] = (timed(lambda: f(q, k, v)), f"err {err:.1e}")

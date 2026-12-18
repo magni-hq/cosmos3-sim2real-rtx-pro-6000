@@ -202,10 +202,13 @@ def _transfer_requests(snap: Path, cases: list[tuple[str, str, str]]) -> list[di
     print("sample mp4s:", sorted(str(p.relative_to(snap)) for p in base.rglob("*.mp4")), flush=True)
     reqs = []
     for ex, kind, size in cases:
-        ctl = base / ex / f"{ex}_{kind}.mp4"
+        src = base / ex
+        if not src.exists():  # our own clips, e.g. drive (modal_app/drive_clip.py)
+            src = Path(HF) / "controls" / ex
+        ctl = src / f"{ex}_{kind}.mp4"
         if ctl.exists():
             reqs.append({"name": f"{ex}_{kind}_{size}", "kind": kind, "control": str(ctl),
-                         "size": size, "prompt": _find_prompt(base / ex)})
+                         "size": size, "prompt": _find_prompt(src)})
         else:
             print("missing control:", ctl, flush=True)
     return reqs
@@ -355,7 +358,7 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
-    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+wN][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
+    """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
     stage_over, mc_over, extra_over = VARIANTS[base]
     env: dict = {}
@@ -370,6 +373,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
             env["COSMOS_FLASH_GQA"] = "1"
         elif m == "tenc":
             env["COSMOS_TAEHV_ENC_CKPT"] = TAEHV_CKPTS["tae"]
+        elif m[0] == "s" and m[1:].isdigit():  # pinned first frames; after +wN, which sets 1
+            extra_over = dict(extra_over, attention_sink_size=int(m[1:]))
         elif m[0] == "c" and m[1:].isdigit():  # keep only the last K past control frames
             env["COSMOS_CONTROL_KEEP"] = m[1:]
         elif m[0] == "w" and m[1:].isdigit():  # bounded history: N latent frames, 1 sink

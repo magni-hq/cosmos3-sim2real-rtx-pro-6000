@@ -1,0 +1,86 @@
+"""Render the scripted drive through web/city.js into control clips on the volume.
+
+    modal run modal_app/drive_clip.py [--frames 241]
+
+Writes controls/drive/drive_{depth,segmentation,sim}.mp4 and prompt.txt, which
+cosmos_bench.py accepts as `--case drive:depth:832x480`. CPU only.
+"""
+
+from pathlib import Path
+
+import modal
+
+WEB = Path(__file__).parent.parent / "web"
+image = (
+    modal.Image.from_registry("mcr.microsoft.com/playwright/python:v1.49.0-noble")
+    .pip_install("playwright==1.49.0", "av", "numpy", "pillow")
+    .add_local_dir(str(WEB), "/web")
+)
+app = modal.App("cosmos3-drive-clip")
+VOL = modal.Volume.from_name("cosmos3-hf-cache")
+PROMPT = (
+    "Dashcam video from a car driving through a modern city on a clear late afternoon. The camera is mounted behind the "
+    "windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and "
+    "glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand "
+    "along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Warm low sunlight casts long "
+    "shadows across the road and reflects off windows and car paint. The car reaches an intersection and turns right onto "
+    "another street. Photorealistic, sharp detail, natural colours, realistic materials, stable camera."
+)
+
+
+@app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=1800)
+def render(frames: int, prompt: str) -> bytes:
+    import base64
+    import functools
+    import http.server
+    import io
+    import threading
+
+    import av
+    import numpy as np
+    from PIL import Image
+    from playwright.sync_api import sync_playwright
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8123), functools.partial(Quiet, directory="/web"))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    out = Path("/hf/controls/drive")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "prompt.txt").write_text(prompt)
+    stills = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        page = browser.new_page(viewport={"width": 900, "height": 600})
+        page.on("console", lambda m: print("page:", m.text))
+        page.on("pageerror", lambda e: print("page error:", e))
+        page.goto("http://127.0.0.1:8123/capture.html")
+        page.wait_for_function("window.ready === true", timeout=60000)
+        for kind, name in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
+            with av.open(str(out / f"drive_{name}.mp4"), "w") as c:
+                st = c.add_stream("libx264", rate=30)
+                st.width, st.height, st.pix_fmt, st.options = 832, 480, "yuv420p", {"crf": "10"}
+                for i in range(frames):
+                    png = base64.b64decode(page.evaluate("([i, k]) => window.frame(i, k)", [i, kind]))
+                    img = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+                    if i in (0, 100, 150, 200):
+                        stills.append(img[::2, ::2])
+                    for pkt in st.encode(av.VideoFrame.from_ndarray(img, format="rgb24")):
+                        c.mux(pkt)
+                for pkt in st.encode():
+                    c.mux(pkt)
+            print(name, "done", flush=True)
+        browser.close()
+    VOL.commit()
+    rows = [np.hstack(stills[k : k + 4]) for k in range(0, len(stills), 4)]
+    buf = io.BytesIO()
+    Image.fromarray(np.vstack(rows)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+@app.local_entrypoint()
+def main(frames: int = 241, sheet: str = "drive_sheet.png"):
+    Path(sheet).write_bytes(render.remote(frames, PROMPT))
+    print("wrote", sheet)

@@ -176,6 +176,41 @@ The scene stays stable for 20 s, but with ~1 s of history the model forgets how
 something looked once it leaves view: after 19 s the yellow and black gripper
 returns pink (w8 and w10).
 
+## Driving demo in the browser
+
+`modal_app/demo.py` serves `web/`: a procedural city you drive with the keyboard
+on the left, the generated view on the right, with a choice of looks. The page
+renders the city as segmentation, sends it as H.264 at 30 Hz, and gets H.264
+back over a direct tunnel.
+
+Measured from a laptop over the internet, w8 with 4 pinned frames, 832x480:
+**30 fps (28-32 in every second of a 15 s window), ~325 ms from control frame to
+the returned frame.** One visitor at a time, sessions up to 3 minutes.
+
+### Pinned frames stop the drift
+
+Moving through a scene is much harder than the fixed-camera clips. With w8 and
+one pinned frame, the picture turns blue and scratchy within 8 s; NVIDIA's BF16
+config cut to w8 does the same, while Fast with full history stays clean. Pinning
+more of the first frames fixes it at the same speed (`modal_app/drift.py`, 241
+frames, first -> last second; blue = mean B minus mean of R and G):
+
+| Config | Blue excess | Detail (gradient energy) |
+| --- | --- | --- |
+| NVIDIA, full history | 10 -> 21 | 9.5 -> 9.2 |
+| Fast, w8, 1 pinned | 9 -> 72 | 8.7 -> 17.1 |
+| Fast, w8, 2 pinned | 9 -> 36 | 8.7 -> 9.5 |
+| Fast, w8, 4 pinned | 9 -> 30 | 8.7 -> 9.6 |
+| Fast, w8, 4 pinned, natural segmentation colours | 9 -> 19 | 9.7 -> 10.8 |
+| NVIDIA, natural segmentation colours | 10 -> 9 | 9.9 -> 9.8 |
+
+The model borrows the segmentation colours: magenta sidewalks come out pink, so
+`web/city.js` uses plausible real ones. Segmentation also beats depth here; with
+depth, trees turn into sculptures on the walls.
+
+Not tested: sessions longer than about 20 s of continuous driving by eye, and
+the 4 pinned frames on the robot clip.
+
 ## Plan
 
 1. **Reproduce the baselines.** Serve both models with the official
@@ -205,6 +240,11 @@ modal_app/gemm_bench.py      FP8 vs NVFP4 GEMM time at DiT shapes
 modal_app/tile_bench.py      custom-tile FP8 kernels (kernels/fp8_gemm.cu) vs vLLM's
 modal_app/attn_bench.py      flash vs cuDNN attention at DiT shapes
 modal_app/fuse_check.py      fused vs separate GEMM numerics on real weights
+modal_app/demo.py            live driving demo (cd modal_app && modal run demo.py)
+modal_app/drive_clip.py      render the scripted drive to control clips
+modal_app/drift.py           colour and detail drift of a generated clip
+modal_app/ksplit_bench.py    K-split FP8 GEMMs
+web/                         the demo page and its procedural city (three.js)
 modal_app/patches/           source patches applied to vllm-omni at image build
 ```
 
@@ -218,4 +258,4 @@ modal_app/patches/           source patches applied to vllm-omni at image build
 - [ ] 12 frames of history in 133 ms
 - [x] Live 30 fps streaming at 267 ms latency (w8, recorded control clip)
 - [ ] Keep object appearance when it leaves and re-enters view
-- [ ] 30 fps live split-screen demo driven by a simulator in the browser
+- [x] 30 fps live split-screen demo driven by a simulator in the browser

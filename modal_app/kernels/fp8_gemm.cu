@@ -78,3 +78,31 @@ extern "C" int fp8_gemm(void* d, const void* a, const void* b, int m, int n, int
   if (s != cutlass::Status::kSuccess) return 300 + static_cast<int>(s);
   return static_cast<int>(gemm.run(static_cast<cudaStream_t>(stream)));
 }
+
+// Same product cut into `splits` slices along K, run as one batch so short GEMMs
+// fill every SM. d is [splits, m, n]; the caller sums over the first dimension.
+extern "C" int fp8_gemm_ksplit(void* d, const void* a, const void* b, int m, int n, int k, int splits, float alpha, void* stream) {
+  if (splits < 1 || k % splits || (k / splits) % 16) return 101;
+  const int ks = k / splits;
+  using StrideA = typename Kernel::StrideA;
+  using StrideB = typename Kernel::StrideB;
+  using StrideC = typename Kernel::StrideC;
+  using StrideD = typename Kernel::StrideD;
+  StrideA sa = cutlass::make_cute_packed_stride(StrideA{}, make_shape(m, k, splits));
+  StrideB sb = cutlass::make_cute_packed_stride(StrideB{}, make_shape(n, k, splits));
+  get<2>(sa) = ks;  // slices sit side by side inside each row
+  get<2>(sb) = ks;
+  typename Gemm::Arguments args{
+      cutlass::gemm::GemmUniversalMode::kBatched,
+      {m, n, ks, splits},
+      {reinterpret_cast<const ElementAB*>(a), sa, reinterpret_cast<const ElementAB*>(b), sb},
+      {{alpha, 0.0f},
+       nullptr, cutlass::make_cute_packed_stride(StrideC{}, make_shape(m, n, splits)),
+       reinterpret_cast<ElementD*>(d), cutlass::make_cute_packed_stride(StrideD{}, make_shape(m, n, splits))}};
+  Gemm gemm;
+  auto s = gemm.can_implement(args);
+  if (s != cutlass::Status::kSuccess) return 200 + static_cast<int>(s);
+  s = gemm.initialize(args, nullptr, static_cast<cudaStream_t>(stream));
+  if (s != cutlass::Status::kSuccess) return 300 + static_cast<int>(s);
+  return static_cast<int>(gemm.run(static_cast<cudaStream_t>(stream)));
+}

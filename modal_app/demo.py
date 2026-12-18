@@ -1,0 +1,235 @@
+"""Live browser demo: drive a simple city, see it photoreal at 30 fps.
+
+    cd modal_app && modal run demo.py
+
+Prints a private link once the model is warm. The page, its scripts and the
+socket go over a Modal tunnel straight to the container: the normal web gateway
+relays each WebSocket message separately and cannot carry 60 a second. The link
+holds a random key, and the container stops after IDLE_MINUTES without a visitor.
+One visitor at a time.
+"""
+
+import asyncio
+import json
+import os
+import secrets
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import modal
+
+from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
+
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w8+s4")
+KIND, W, H = "segmentation", 832, 480
+MAX_SECONDS = 180
+LIVE_PORT = 9100
+IDLE_MINUTES = 10
+
+image = (
+    patched_image.pip_install("fastapi", "websockets")
+    .add_local_python_source("cosmos_bench")
+    .add_local_dir(str(Path(__file__).parent.parent / "web"), "/web")
+)
+app = modal.App("cosmos3-live-demo")
+
+
+class Demo:
+    def start(self):
+        self.cfg = MODELS["transfer"]
+        snap = _snapshot(self.cfg["repo"])
+        self.req = _transfer_requests(snap, [("drive", KIND, f"{W}x{H}")])[0]
+        stage, mc, self.extra, env = _resolve_variant(VARIANT)
+        _write_deploy(Path("/tmp/deploy.yaml"), stage, mc)
+        self.proc = subprocess.Popen(
+            ["vllm", "serve", self.cfg["repo"], "--omni", "--model-class-name", self.cfg["cls"],
+             "--deploy-config", "/tmp/deploy.yaml", "--no-guardrails", "--port", "8000"],
+            env=dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT="7200", COSMOS_LIVE_PORT=str(LIVE_PORT), **env),
+        )
+        _wait_ready(self.proc, 8000)
+        for i in range(2):  # compile before anyone connects
+            r = self.generate(self.req["prompt"], 121, f"warm{i}")
+            if not r.ok:
+                raise RuntimeError(r.text[:500])
+        self.busy = asyncio.Lock()
+        self.last_seen = time.time()
+
+    def stop(self):
+        self.proc.terminate()
+
+    def generate(self, prompt: str, frames: int, session: str):
+        import requests
+
+        extra = dict({"resolution": "480", "seg": {"control_path": self.req["control"]}}, **self.extra,
+                     session_id=session, reset=True, close_session=True)
+        form = {"model": self.cfg["repo"], "prompt": prompt, "size": f"{W}x{H}", "num_frames": str(frames),
+                "fps": "30", "seed": "2025", "extra_params": json.dumps(extra)}
+        return requests.post("http://127.0.0.1:8000/v1/videos/sync", data=form, timeout=7200)
+
+    def web(self, key: str):
+        from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+        from fastapi.responses import FileResponse
+
+        api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+        def allowed(params) -> bool:
+            return secrets.compare_digest(params.get("k", "").encode(), key.encode())
+
+        @api.get("/")
+        def index(request: Request):
+            if not allowed(request.query_params):
+                raise HTTPException(403)
+            return FileResponse("/web/index.html")
+
+        @api.get("/{name}.js")
+        def script(name: str):
+            if name not in ("demo", "city"):
+                raise HTTPException(404)
+            return FileResponse(f"/web/{name}.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+        @api.websocket("/ws")
+        async def ws(sock: WebSocket):
+            if not allowed(sock.query_params):
+                await sock.close(1008)
+                return
+            await sock.accept()
+            try:
+                hello = json.loads(await sock.receive_text())
+                prompt = str(hello["prompt"])[:1500]
+                if self.busy.locked():
+                    await sock.send_json({"type": "wait", "text": "Finishing the previous session…"})
+                async with self.busy:
+                    await self.relay(sock, prompt)
+                    self.last_seen = time.time()
+            except WebSocketDisconnect:
+                pass
+
+        return api
+
+    async def relay(self, ws, prompt: str):
+        """Frames in and out of the model for one visitor. Ends when they leave."""
+        from fractions import Fraction
+
+        import av
+        import numpy as np
+        from fastapi import WebSocketDisconnect
+
+        loop = asyncio.get_running_loop()
+        await ws.send_json({"type": "wait", "text": "Starting the scene…"})
+        srv = socket.create_server(("127.0.0.1", LIVE_PORT))
+        srv.setblocking(False)
+        total = MAX_SECONDS * 30 // 4 * 4 + 1
+        request = threading.Thread(target=self._quiet_generate, args=(prompt, total), daemon=True)
+        request.start()
+        try:
+            conn, _ = await asyncio.wait_for(loop.sock_accept(srv), 60)
+        except asyncio.TimeoutError:
+            await ws.send_json({"type": "error", "text": "The model did not start. Try again."})
+            return
+        finally:
+            srv.close()
+        conn.setblocking(False)
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+        dec = av.CodecContext.create("h264", "r")
+        dec.thread_count = 1  # frame threading would hold frames back
+        dec.options = {"flags": "low_delay"}
+
+        def decode(data: bytes) -> list:
+            return [f.to_ndarray(format="rgb24") for f in dec.decode(av.Packet(data))]
+
+        async def upstream():
+            while True:
+                data = await ws.receive_bytes()
+                for frame in await asyncio.to_thread(decode, data):
+                    if frame.shape != (H, W, 3):
+                        raise ValueError(f"expected {W}x{H} frames, got {frame.shape}")
+                    await loop.sock_sendall(conn, memoryview(np.ascontiguousarray(frame)).cast("B"))
+
+        enc = av.CodecContext.create("libx264", "w")
+        enc.width, enc.height, enc.pix_fmt, enc.time_base = W, H, "yuv420p", Fraction(1, 30)
+        enc.framerate = Fraction(30, 1)
+        enc.bit_rate, enc.gop_size, enc.max_b_frames = 6_000_000, 60, 0
+        enc.options = {"preset": "veryfast", "tune": "zerolatency", "profile": "baseline", "level": "3.1",
+                       "maxrate": "6M", "bufsize": "1M"}
+        count = 0
+
+        def encode(rgb) -> bytes:
+            """One H.264 access unit per frame, prefixed with a key-frame flag byte."""
+            nonlocal count
+            frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
+            frame.pts, count = count, count + 1
+            packets = enc.encode(frame)
+            if len(packets) != 1:
+                raise RuntimeError(f"expected one packet per frame, got {len(packets)}")
+            return bytes([packets[0].is_keyframe]) + bytes(packets[0])
+
+        async def downstream():
+            while True:
+                buf = np.empty((H, W, 3), np.uint8)
+                view = memoryview(buf).cast("B")
+                while view:
+                    n = await loop.sock_recv_into(conn, view)
+                    if n == 0:
+                        return
+                    view = view[n:]
+                await ws.send_bytes(await asyncio.to_thread(encode, buf))
+
+        tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
+        try:
+            await ws.send_json({"type": "ready"})
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                exc = t.exception()
+                if exc and not isinstance(exc, (WebSocketDisconnect, ConnectionError, RuntimeError)):
+                    raise exc
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            conn.close()  # the model sees end of input and drops the session
+            started = time.time()
+            await asyncio.to_thread(request.join, 60)
+            print(f"session closed, model free after {time.time() - started:.1f}s", flush=True)
+
+    def _quiet_generate(self, prompt: str, frames: int):
+        r = self.generate(prompt, frames, f"live-{time.time():.0f}")
+        print("live request ended:", r.status_code, r.text[:200] if not r.ok else "", flush=True)
+
+
+@app.function(
+    image=image, gpu="RTX-PRO-6000", volumes={HF: VOL}, secrets=[modal.Secret.from_name("huggingface")],
+    timeout=4 * 3600, max_containers=1, cpu=16, memory=131072,
+)
+def serve(key: str):
+    import uvicorn
+
+    demo = Demo()
+    demo.start()
+    server = uvicorn.Server(uvicorn.Config(demo.web(key), host="0.0.0.0", port=8080, log_level="warning", ws_max_size=2**20))
+
+    async def run():
+        async def stop_when_idle():
+            while demo.busy.locked() or time.time() - demo.last_seen < 60 * IDLE_MINUTES:
+                await asyncio.sleep(10)
+            print("no visitors, stopping", flush=True)
+            server.should_exit = True
+
+        idle = asyncio.create_task(stop_when_idle())
+        await server.serve()
+        idle.cancel()
+
+    try:
+        with modal.forward(8080) as tunnel:
+            print(f"DEMO {tunnel.url}/?k={key}", flush=True)
+            asyncio.run(run())
+    finally:
+        demo.stop()
+
+
+@app.local_entrypoint()
+def main(key: str = ""):
+    serve.remote(key or secrets.token_urlsafe(18))

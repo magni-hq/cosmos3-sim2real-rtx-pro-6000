@@ -43,6 +43,7 @@ class LiveSession:
         while view:
             n = self.sock.recv_into(view)
             if n == 0:
+                self.sock.close()
                 raise ValueError("Live control stream closed before the clip ended")
             view = view[n:]
         return buf
@@ -97,6 +98,9 @@ def open_session(geometry, device, dtype):
     return _session
 
 
-def publish(video: torch.Tensor) -> None:
-    if _session is not None:
-        _session.publish(video)
+def publish(video: torch.Tensor) -> bool:
+    """Send a decoded chunk to the driver; False when this request runs offline."""
+    if _session is None:
+        return False
+    _session.publish(video)
+    return True
