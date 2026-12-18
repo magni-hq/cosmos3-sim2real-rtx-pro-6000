@@ -46,20 +46,52 @@ image = (
     .pip_install("requests", "huggingface_hub[hf_transfer]")
     .env({"HF_HOME": HF, "HF_HUB_ENABLE_HF_TRANSFER": "1"})
 )
-# Experiment image: same stack plus small source patches (see modal_app/patches/).
+# TAEHV tiny Wan2.2 decoder weights (MIT, github.com/madebyollin/taehv), pinned commit.
+TAEHV_SHA = "9055eee0391548d1787938d040a161cbe396bf98"
+TAEHV_URL = f"https://raw.githubusercontent.com/madebyollin/taehv/{TAEHV_SHA}/safetensors"
+image = image.run_commands(
+    "mkdir -p /taehv",
+    f"curl -fsSL -o /taehv/taew2_2_super.safetensors {TAEHV_URL}/taew2_2_super.safetensors",
+    f"curl -fsSL -o /taehv/taew2_2.safetensors {TAEHV_URL}/taew2_2.safetensors",
+    "ls -la /taehv",
+)
+# Experiment images add small source patches on top (see modal_app/patches/).
 SIM_PKG = "/usr/local/lib/python3.12/dist-packages/vllm_omni/diffusion/models/cosmos3_nano_sim_bimanual"
-patched_image = image.add_local_dir(
-    str(Path(__file__).parent / "patches"), "/patches", copy=True
-).run_commands(f"python /patches/apply.py {SIM_PKG}")
-# SageAttention 2 built for sm_120 (needs a GPU at build time to compile kernels).
-# Not attached to any function yet: building it clones and compiles third-party code.
-sage_image = patched_image.run_commands(
-    "pip install ninja packaging",
-    "git clone --depth 1 https://github.com/thu-ml/SageAttention.git /opt/SageAttention",
+
+
+def _with_patches(base: modal.Image) -> modal.Image:
+    return base.add_local_dir(str(Path(__file__).parent / "patches"), "/patches", copy=True).run_commands(
+        f"python /patches/apply.py {SIM_PKG}"
+    )
+
+
+patched_image = _with_patches(image)
+# SageAttention 2 (Apache-2.0, github.com/thu-ml/SageAttention) built for sm_120.
+# Needs a GPU at build time; on failure, print the compiler errors.
+# The image's CUDA toolkit lacks some headers torch includes (cusparse.h); point
+# the compiler at the pip-installed NVIDIA include dirs.
+SAGE_INCLUDES = (
+    "find / -name cusparse.h -not -path '/proc/*' 2>/dev/null | head -1 | grep -q . "
+    "|| pip install 'nvidia-cusparse-cu13' 'nvidia-cublas-cu13' 'nvidia-cusolver-cu13'; "
+    "find / -name cusparse.h -not -path '/proc/*' 2>/dev/null | head -3; "
+    "find /usr/local/lib/python3.12/dist-packages/nvidia -maxdepth 3 -type d -name include > /opt/nv_includes.txt; "
+    "cat /opt/nv_includes.txt"
+)
+SAGE_BUILD = (
+    "export CPATH=$(paste -sd: /opt/nv_includes.txt):${CPATH:-} && "
     "cd /opt/SageAttention && TORCH_CUDA_ARCH_LIST=12.0 EXT_PARALLEL=4 NVCC_APPEND_FLAGS=--threads=8 MAX_JOBS=16 "
-    "pip install --no-build-isolation -v . 2>&1 | tail -20",
-    "python -c 'import sageattention, torch; print(sageattention.__file__)'",
-    gpu="RTX-PRO-6000",
+    "pip install --no-build-isolation -v . > /tmp/sage_build.log 2>&1 "
+    "|| (grep -n -i -E 'error|fatal' /tmp/sage_build.log | head -80; tail -40 /tmp/sage_build.log; exit 1)"
+)
+sage_image = _with_patches(
+    image.run_commands(
+        "pip install ninja packaging",
+        "git clone --depth 1 https://github.com/thu-ml/SageAttention.git /opt/SageAttention",
+        SAGE_INCLUDES,
+        SAGE_BUILD,
+        "python -c 'import sageattention; print(sageattention.__file__)'",
+        gpu="RTX-PRO-6000",
+    )
 )
 light = modal.Image.debian_slim(python_version="3.12").pip_install("huggingface_hub[hf_transfer]").env(
     {"HF_HOME": HF, "HF_HUB_ENABLE_HF_TRANSFER": "1"}
@@ -306,6 +338,22 @@ VARIANTS: dict[str, tuple[dict, dict, dict]] = {
 }
 
 
+TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_super.safetensors"}
+
+
+def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
+    """'<variant>[+tae|+taes][+mc]' -> (stage overrides, model_config overrides, request extra, env)."""
+    base, *mods = name.split("+")
+    stage_over, mc_over, extra_over = VARIANTS[base]
+    env: dict = {}
+    for m in mods:
+        if m == "mc":
+            env["COSMOS_MERGE_COMMITS"] = "1"
+        else:
+            env["COSMOS_TAEHV_CKPT"] = TAEHV_CKPTS[m]
+    return stage_over, mc_over, extra_over, env
+
+
 def _write_deploy(path: Path, stage_over: dict, mc_over: dict) -> None:
     import yaml
 
@@ -345,16 +393,22 @@ def _psnr(a: Path, b: Path) -> float | None:
         return None
 
 
-@app.function(
-    image=patched_image,
-    gpu="RTX-PRO-6000",
-    volumes={HF: VOL},
-    secrets=secrets,
-    timeout=6 * 3600,
-    cpu=16,
-    memory=131072,
-)
-def sweep(variants: str = "base,graphs,fp8,fp8_graphs", frames: int = 121, runs: int = 3, case: str = "example2:depth:832x480") -> dict:
+_GPU_FN = dict(gpu="RTX-PRO-6000", volumes={HF: VOL}, secrets=secrets, timeout=6 * 3600, cpu=16, memory=131072)
+
+
+@app.function(image=patched_image, **_GPU_FN)
+def sweep(variants: str = "base,fp8c_vae", frames: int = 121, runs: int = 3, case: str = "example2:depth:832x480") -> dict:
+    return _sweep_impl(variants, frames, runs, case)
+
+
+if os.environ.get("COSMOS_SAGE") == "1":  # registering it makes `modal run` build the SageAttention image
+
+    @app.function(image=sage_image, **_GPU_FN)
+    def sweep_sage(variants: str = "base,fp8c_vae_sage", frames: int = 121, runs: int = 3, case: str = "example2:depth:832x480") -> dict:
+        return _sweep_impl(variants, frames, runs, case)
+
+
+def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
     import requests
 
     cfg = MODELS["transfer"]
@@ -370,11 +424,11 @@ def sweep(variants: str = "base,graphs,fp8,fp8_graphs", frames: int = 121, runs:
     ref_video: Path | None = None
 
     for name in variants.split(","):
-        stage_over, mc_over, extra_over = VARIANTS[name]
+        stage_over, mc_over, extra_over, var_env = _resolve_variant(name)
         deploy = outdir / f"{name}.yaml"
         _write_deploy(deploy, stage_over, mc_over)
         log = open(outdir / f"{name}.server.log", "w")
-        env = dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"])
+        env = dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"], **var_env)
         proc = subprocess.Popen(
             ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
              "--deploy-config", str(deploy), "--no-guardrails", "--port", str(port)],
@@ -483,7 +537,7 @@ def profile(variant: str = "base", frames: int = 61, case: str = "example2:depth
     outdir = Path(HF) / "results" / "profile" / f"{variant}-{stamp}"
     trace_dir = outdir / "trace"
     trace_dir.mkdir(parents=True, exist_ok=True)
-    stage_over, mc_over, extra_over = VARIANTS[variant]
+    stage_over, mc_over, extra_over, var_env = _resolve_variant(variant)
     stage_over = dict(stage_over, profiler_config={"profiler": "torch", "torch_profiler_dir": str(trace_dir)})
     deploy = outdir / "deploy.yaml"
     _write_deploy(deploy, stage_over, mc_over)
@@ -492,7 +546,7 @@ def profile(variant: str = "base", frames: int = 61, case: str = "example2:depth
     proc = subprocess.Popen(
         ["vllm", "serve", cfg["repo"], "--omni", "--model-class-name", cfg["cls"],
          "--deploy-config", str(deploy), "--no-guardrails", "--port", str(port)],
-        env=dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"]), stdout=log, stderr=subprocess.STDOUT,
+        env=dict(os.environ, VLLM_OMNI_VIDEO_SYNC_TIMEOUT=cfg["timeout"], **var_env), stdout=log, stderr=subprocess.STDOUT,
     )
     base = f"http://127.0.0.1:{port}"
     result: dict = {"variant": variant, "frames": frames}

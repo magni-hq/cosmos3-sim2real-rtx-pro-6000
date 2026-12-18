@@ -6,8 +6,11 @@ upstream text moved, so a silent no-op is impossible.
     python apply.py <path to vllm_omni/diffusion/models/cosmos3_nano_sim_bimanual>
 """
 
+import shutil
 import sys
 from pathlib import Path
+
+HERE = Path(__file__).parent
 
 PATCHES = [
     (
@@ -21,7 +24,40 @@ PATCHES = [
         "            if not name.endswith((\"weight_scale\", \"input_scale\", \"weight_scale_2\"))\n"
         "        }\n",
     ),
+    (
+        "pipeline_cosmos3_nano_sim_bimanual.py",
+        # Optional TAEHV streaming decoder (COSMOS_TAEHV_CKPT); Wan VAE otherwise.
+        '        """Decode a new causal block with session-owned Wan features."""\n\n'
+        "        result = decode_wan_causal_chunk(\n",
+        '        """Decode a new causal block with session-owned Wan features."""\n\n'
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import taehv_decode\n\n"
+        "        if taehv_decode.enabled():\n"
+        "            return taehv_decode.decode(state, latents)\n"
+        "        result = decode_wan_causal_chunk(\n",
+    ),
 ]
+
+PATCHES.append(
+    (
+        "pipeline_cosmos3_nano_sim_transfer.py",
+        # Optional merged clean/control commit (COSMOS_MERGE_COMMITS=1), dense path only.
+        "        del request_start_frame\n"
+        "        if self.manifest.chunk_size == 1:\n",
+        "        del request_start_frame\n"
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import merged_commit\n\n"
+        "        if merged_commit.enabled() and self.manifest.chunk_size == 1 and self._ar_diffusion_kv_state is None:\n"
+        "            return merged_commit.run_chunk(\n"
+        "                self, state, geometry=geometry, chunk_start=chunk_start, chunk_end=chunk_end,\n"
+        "                target_frame=target_frame, terminal_request=terminal_request, seed=seed,\n"
+        "                text_kv=text_kv, real_text_kv_len=real_text_kv_len, fps=fps, conditioning=conditioning,\n"
+        "                tick_durations=tick_durations, measure_tick_latency=measure_tick_latency,\n"
+        "            )\n"
+        "        if self.manifest.chunk_size == 1:\n",
+    )
+)
+
+# Files copied into the package directory.
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py"]
 
 
 def main(root: str) -> None:
@@ -32,6 +68,9 @@ def main(root: str) -> None:
             raise SystemExit(f"patch target not found exactly once in {path}")
         path.write_text(src.replace(old, new))
         print("patched", path)
+    for fname in VENDORED:
+        shutil.copy(HERE / fname, Path(root) / fname)
+        print("vendored", fname)
 
 
 if __name__ == "__main__":
