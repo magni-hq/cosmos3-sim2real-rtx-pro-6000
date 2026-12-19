@@ -197,6 +197,12 @@ TRANSFER_CASES = [
 ]
 
 
+def _bucket(size: str) -> str:
+    """The model's resolution bucket for a request size."""
+    w, h = map(int, size.split("x"))
+    return "720" if w * h > 700_000 else "480"
+
+
 def _transfer_requests(snap: Path, cases: list[tuple[str, str, str]]) -> list[dict]:
     """Build Sim-Transfer requests from the sample controls in the model repo."""
     base = snap / "assets" / "sample_data"
@@ -259,7 +265,7 @@ def bench(mode: str = "transfer", frames: int = 121, size: str = "832x480", runs
             jobs = []
             for r in reqs:
                 key = {"segmentation": "seg"}.get(r["kind"], r["kind"])  # server's control-hint names
-                extra = {"resolution": "480", key: {"control_path": r["control"]}}
+                extra = {"resolution": _bucket(size), key: {"control_path": r["control"]}}
                 form = {"model": cfg["repo"], "prompt": r["prompt"], "size": r["size"],
                         "num_frames": str(frames), "fps": "30", "seed": "2025",
                         "extra_params": extra}
@@ -360,7 +366,8 @@ TAEHV_CKPTS = {"tae": "/taehv/taew2_2.safetensors", "taes": "/taehv/taew2_2_supe
 
 # Denoising levels kept after the first 4 latent frames (the full list is 1, .9375, .8333, .625).
 SCHEDULES = {"t3a": "1,0.9375,0.625", "t3b": "1,0.8333333333,0.625", "t3c": "1,0.9375,0.8333333333",
-             "t2a": "1,0.625", "t2b": "1,0.8333333333"}
+             "t2a": "1,0.625", "t2b": "1,0.8333333333",
+             "t1": "1", "t1a": "0.9375", "t1b": "0.8333333333", "t1c": "0.625"}  # below 1: from the last frame
 
 
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
@@ -371,6 +378,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
+        elif m == "one":  # needs +mc: commit and first step in one pass
+            env["COSMOS_FUSE_FIRST"] = "1"
         elif m == "fuse":
             env["COSMOS_FUSE_GEMM"] = "1"
         elif m == "tile":  # needs +fuse
@@ -487,7 +496,7 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
         rec: dict = {"runs": []}
         try:
             rec["ready_s"] = round(_wait_ready(proc, port), 1)
-            extra = {"resolution": "480", key: {"control_path": req["control"]}, **extra_over}
+            extra = {"resolution": _bucket(size), key: {"control_path": req["control"]}, **extra_over}
             for i in range(runs):
                 e = dict(extra, session_id=f"{name}-{i}", reset=True, close_session=True)
                 form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size,
@@ -588,7 +597,7 @@ def live(variant: str = "fp8c_vae+taes+tenc+mc+fuse+tile+flash+w10", seconds: in
     result: dict = {"variant": variant, "case": case, "rate": rate, "frames": total}
 
     def post(frames: int, tag: str):
-        e = dict({"resolution": "480", key: {"control_path": req["control"]}}, **extra_over,
+        e = dict({"resolution": _bucket(size), key: {"control_path": req["control"]}}, **extra_over,
                  session_id=tag, reset=True, close_session=True)
         form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size, "num_frames": str(frames),
                 "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}
@@ -738,7 +747,7 @@ def _profile_impl(variant: str, frames: int, case: str) -> dict:
         result["ready_s"] = _wait_ready(proc, port)
 
         def run(tag: str) -> float:
-            e = dict({"resolution": "480", key: {"control_path": req["control"]}}, **extra_over,
+            e = dict({"resolution": _bucket(size), key: {"control_path": req["control"]}}, **extra_over,
                      session_id=tag, reset=True, close_session=True)
             form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size, "num_frames": str(frames),
                     "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}

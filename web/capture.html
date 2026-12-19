@@ -3,7 +3,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { City, scriptedPose } from './city.js';
-const W = 832, H = 480;
+const [W, H] = (new URLSearchParams(location.search).get('size') || '832x480').split('x').map(Number);
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.setSize(W, H, false);
 r.outputColorSpace = THREE.LinearSRGBColorSpace;

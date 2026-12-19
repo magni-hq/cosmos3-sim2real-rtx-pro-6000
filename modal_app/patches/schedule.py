@@ -11,9 +11,20 @@ from __future__ import annotations
 
 import os
 
+import torch
+
 _SHORT = tuple(float(x) for x in os.environ.get("COSMOS_T_LIST", "").split(",") if x)
 _FULL_FRAMES = int(os.environ.get("COSMOS_T_FULL_FRAMES", "4"))
 
 
 def sigmas(full, chunk_start: int) -> list[float]:
     return list(_SHORT) if _SHORT and chunk_start >= _FULL_FRAMES else list(full)
+
+
+def start(pipe, noise: torch.Tensor, chunk_start: int) -> torch.Tensor:
+    """The sampler's starting point: noise, or with a first level below 1 the
+    previous clean latent re-noised to that level."""
+    sigma = sigmas(pipe.manifest.t_list, chunk_start)[0]
+    if sigma >= 1.0:
+        return noise
+    return ((1.0 - sigma) * pipe._last_clean.float() + sigma * noise.float()).to(noise.dtype)

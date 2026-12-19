@@ -153,6 +153,40 @@ PATCHES += [
     ),
 ]
 
+PATCHES += [
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        # Optional [G_t, C_{t+1}, N_{t+1}] pass (COSMOS_FUSE_FIRST=1): only the last
+        # span is noisy, and it shares its frame position with the control.
+        "            vision_tokens = vision_tokens + time_embed.to(vision_tokens.dtype).view(1, 1, 1, -1)\n",
+        "            vision_tokens = vision_tokens + time_embed.to(vision_tokens.dtype).view(1, 1, 1, -1)\n"
+        "        tail_t = getattr(self, \"_noisy_tail_t\", None)\n"
+        "        if tail_t is not None:\n"
+        "            with torch.autocast(current_omni_platform.device_type, enabled=False):\n"
+        "                time_embed = self.time_embedder((tail_t.reshape(1) * self.timestep_scale).float())\n"
+        "            noisy = vision_tokens[:, -1:] + time_embed.to(vision_tokens.dtype).view(1, 1, 1, -1)\n"
+        "            vision_tokens = torch.cat((vision_tokens[:, :-1], noisy), dim=1)\n",
+    ),
+    (
+        "transformer_cosmos3_nano_sim_bimanual.py",
+        "        spans = [(frame_start + i, 1) for i in range(num_frames)] if frame_causal else [(frame_start, num_frames)]\n",
+        "        spans = [(frame_start + i, 1) for i in range(num_frames)] if frame_causal else [(frame_start, num_frames)]\n"
+        "        if getattr(self, \"_noisy_tail_t\", None) is not None:\n"
+        "            spans[-1] = spans[-2]\n",
+    ),
+    (
+        "pipeline_cosmos3_nano_sim_bimanual.py",
+        "        def velocity_fn(x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:\n",
+        "        from vllm_omni.diffusion.models.cosmos3_nano_sim_bimanual import schedule\n\n"
+        "        initial_noise = schedule.start(self, initial_noise, chunk_start)\n\n"
+        "        def velocity_fn(x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:\n"
+        "            first = getattr(self, \"_first_velocity\", None)\n"
+        "            if first is not None:\n"
+        "                self._first_velocity = None\n"
+        "                return first\n",
+    ),
+]
+
 # Files copied into the package directory.
 VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py", "schedule.py"]
 

@@ -1,6 +1,6 @@
 """Render the scripted drive through web/city.js into control clips on the volume.
 
-    modal run modal_app/drive_clip.py [--frames 241]
+    modal run modal_app/drive_clip.py [--frames 241] [--size 1280x720 --name drive720]
 
 Writes controls/drive/drive_{depth,segmentation,sim}.mp4 and prompt.txt, which
 cosmos_bench.py accepts as `--case drive:depth:832x480`. CPU only.
@@ -29,7 +29,7 @@ PROMPT = (
 
 
 @app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=1800)
-def render(frames: int, prompt: str) -> bytes:
+def render(frames: int, prompt: str, size: str, name: str) -> bytes:
     import base64
     import functools
     import http.server
@@ -47,21 +47,22 @@ def render(frames: int, prompt: str) -> bytes:
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8123), functools.partial(Quiet, directory="/web"))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    out = Path("/hf/controls/drive")
+    w, h = map(int, size.split("x"))
+    out = Path("/hf/controls") / name
     out.mkdir(parents=True, exist_ok=True)
     (out / "prompt.txt").write_text(prompt)
     stills = []
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
-        page = browser.new_page(viewport={"width": 900, "height": 600})
+        page = browser.new_page(viewport={"width": w + 80, "height": h + 120})
         page.on("console", lambda m: print("page:", m.text))
         page.on("pageerror", lambda e: print("page error:", e))
-        page.goto("http://127.0.0.1:8123/capture.html")
+        page.goto("http://127.0.0.1:8123/capture.html?size=" + size)
         page.wait_for_function("window.ready === true", timeout=60000)
-        for kind, name in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
-            with av.open(str(out / f"drive_{name}.mp4"), "w") as c:
+        for kind, label in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
+            with av.open(str(out / f"{name}_{label}.mp4"), "w") as c:
                 st = c.add_stream("libx264", rate=30)
-                st.width, st.height, st.pix_fmt, st.options = 832, 480, "yuv420p", {"crf": "10"}
+                st.width, st.height, st.pix_fmt, st.options = w, h, "yuv420p", {"crf": "10"}
                 for i in range(frames):
                     png = base64.b64decode(page.evaluate("([i, k]) => window.frame(i, k)", [i, kind]))
                     img = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
@@ -71,7 +72,7 @@ def render(frames: int, prompt: str) -> bytes:
                         c.mux(pkt)
                 for pkt in st.encode():
                     c.mux(pkt)
-            print(name, "done", flush=True)
+            print(label, "done", flush=True)
         browser.close()
     VOL.commit()
     rows = [np.hstack(stills[k : k + 4]) for k in range(0, len(stills), 4)]
@@ -81,6 +82,6 @@ def render(frames: int, prompt: str) -> bytes:
 
 
 @app.local_entrypoint()
-def main(frames: int = 241, sheet: str = "drive_sheet.png"):
-    Path(sheet).write_bytes(render.remote(frames, PROMPT))
+def main(frames: int = 241, size: str = "832x480", name: str = "drive", sheet: str = "drive_sheet.png"):
+    Path(sheet).write_bytes(render.remote(frames, PROMPT, size, name))
     print("wrote", sheet)

@@ -14,6 +14,12 @@ sees one pair less than upstream; every denoise sees the same 2W frames.
 
 That drops one of six DiT forwards per latent frame and doubles the GEMM M
 dimension of the remaining commit forward (390 -> 780 tokens at 832x480).
+
+COSMOS_FUSE_FIRST=1 also folds in the first denoising step. Its input is noise
+(or a re-noised last frame, see schedule.py), so it is known before the commit,
+and every layer can read the K/V the commit writes in that same layer:
+    [G_t, C_{t+1}, N_{t+1}], frame-causal, K/V of N discarded
+gives each span exactly the context it has in separate forwards.
 """
 
 from __future__ import annotations
@@ -25,6 +31,38 @@ import torch
 
 def enabled() -> bool:
     return os.environ.get("COSMOS_MERGE_COMMITS") == "1"
+
+
+def fuse_first() -> bool:
+    return os.environ.get("COSMOS_FUSE_FIRST") == "1"
+
+
+def commit_and_first_step(pipe, state, latent, control, *, frame_idx: int, seed: int, common: dict) -> None:
+    """Commit [G_t, C_{t+1}] and run the first denoising step of t+1 in one pass.
+
+    Leaves the velocity in pipe._first_velocity, which _denoise_chunk uses for
+    its first step instead of running the transformer."""
+    from . import schedule
+
+    cache = state.dense_attention
+    if cache is None:
+        raise RuntimeError("COSMOS_FUSE_FIRST needs the dense K/V cache")
+    chunk = frame_idx + 1
+    generator = torch.Generator(device=pipe.device).manual_seed(seed + chunk)  # as in _denoise_chunk
+    noise = torch.randn(control.shape, generator=generator, device=pipe.device, dtype=pipe.dtype)
+    noise = schedule.start(pipe, noise, chunk)
+    pipe.scheduler.set_timesteps(sigmas=schedule.sigmas(pipe.manifest.t_list, chunk), device=pipe.device)
+    pipe.transformer._noisy_tail_t = pipe.scheduler.timesteps[:1]
+    try:
+        output = pipe._transformer_forward(
+            state, torch.cat((latent, control, noise.to(pipe.dtype)), dim=2), torch.zeros(1, device=pipe.device),
+            frame_start=frame_idx, condition_vision=True, commit_current=False, frame_causal=True, **common,
+        )
+    finally:
+        pipe.transformer._noisy_tail_t = None
+    tokens = common["geometry"].vision_tokens_per_frame
+    state.dense_kv_by_branch[pipe._MAIN_BRANCH] = cache.commit(2 * tokens)
+    pipe._first_velocity = output.video[:, :, -1:].float()
 
 
 def control_keep() -> int | None:
@@ -107,6 +145,7 @@ def run_chunk(
     key = getattr(state, "session_id", "default")
     if chunk_start == 0:
         pending_store.pop(key, None)
+        pipe._first_velocity = None
     layouts = pipe.__dict__.setdefault("_merged_layout", {})
     if chunk_start == 0:
         layouts.clear()  # dense execution admits one session at a time
@@ -128,16 +167,21 @@ def run_chunk(
         )
         layout[:] = [layout[i] for i in keep]
         with pipe._timed_tick_stage(tick_durations, "merged_commit_s", enabled=measure_tick_latency):
-            pipe._transformer_forward(
-                state,
-                torch.cat((latent.to(pipe.dtype), control_chunk), dim=2),
-                zero_t,
-                frame_start=frame_idx,
-                condition_vision=True,
-                commit_current=True,
-                frame_causal=True,
-                **common,
-            )
+            if fuse_first():
+                commit_and_first_step(
+                    pipe, state, latent.to(pipe.dtype), control_chunk, frame_idx=frame_idx, seed=seed, common=common
+                )
+            else:
+                pipe._transformer_forward(
+                    state,
+                    torch.cat((latent.to(pipe.dtype), control_chunk), dim=2),
+                    zero_t,
+                    frame_start=frame_idx,
+                    condition_vision=True,
+                    commit_current=True,
+                    frame_causal=True,
+                    **common,
+                )
         layout += [("G", frame_idx), ("C", chunk_start)]
     elif chunk_start:
         # Only the last chunk commits eagerly, so a later chunk always has a pending frame.
@@ -163,6 +207,7 @@ def run_chunk(
         tick_durations=tick_durations,
         measure_tick_latency=measure_tick_latency,
     )
+    pipe._last_clean = clean_chunk[:, :, -1:]
     commits = list(iter_clean_commit_frames(chunk_start, chunk_end, target_frame=target_frame, terminal_request=terminal_request))
     if commits:
         local_idx, frame_idx = commits[-1]
