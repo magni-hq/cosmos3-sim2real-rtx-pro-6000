@@ -1,0 +1,308 @@
+[
+ {
+  "name": "drive_afternoon",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 641,
+  "prompt": "Dashcam video from a car driving through a modern city on a clear late afternoon. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Warm low sunlight casts long shadows across the road and reflects off windows and car paint. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "output_fps": 40.04,
+  "latency_ms": {
+   "median": 191.7,
+   "p95": 239.0,
+   "max": 240.6
+  },
+  "latency_median_ms": 191.7,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_rain",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 641,
+  "prompt": "Dashcam video from a car driving through a modern city in heavy rain under dark grey clouds. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "output_fps": 40.04,
+  "latency_ms": {
+   "median": 191.2,
+   "p95": 239.2,
+   "max": 241.2
+  },
+  "latency_median_ms": 191.2,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_night",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 641,
+  "prompt": "Dashcam video from a car driving through a modern city at night. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "output_fps": 40.03,
+  "latency_ms": {
+   "median": 191.3,
+   "p95": 239.6,
+   "max": 240.8
+  },
+  "latency_median_ms": 191.3,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_snow",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 641,
+  "prompt": "Dashcam video from a car driving through a modern city in winter. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "output_fps": 40.03,
+  "latency_ms": {
+   "median": 191.4,
+   "p95": 239.3,
+   "max": 241.4
+  },
+  "latency_median_ms": 191.4,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_kitchen",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A rustic farmhouse utility room with vibrant mustard yellow cabinets and a dark emerald green granite counter top in the foreground. A lavender speckled toy unicorn head rests on the counter, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Rows of labeled jars fill the shelves behind. Large north-facing window, diffused warm white light, moderate soft shadows. Photorealistic, sharp detail.",
+  "output_fps": 40.05,
+  "latency_ms": {
+   "median": 196.9,
+   "p95": 243.1,
+   "max": 246.5
+  },
+  "latency_median_ms": 196.9,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_workshop",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A busy woodworking workshop at dusk. A thick scarred oak workbench fills the foreground and a small red toy rests on it, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Behind it a pegboard wall holds saws, clamps and chisels, with a warm tungsten work lamp on the left casting long soft shadows and a blue evening window behind. Photorealistic, sharp detail.",
+  "output_fps": 40.04,
+  "latency_ms": {
+   "median": 193.2,
+   "p95": 239.6,
+   "max": 241.7
+  },
+  "latency_median_ms": 193.2,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_lab",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A bright modern robotics laboratory. A clean white laminate table fills the foreground and a small orange toy rests on it, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Behind it are glass partitions, monitors, green plants and steel equipment racks under even cool daylight from large windows. Photorealistic, sharp detail.",
+  "output_fps": 40.04,
+  "latency_ms": {
+   "median": 194.8,
+   "p95": 241.2,
+   "max": 244.3
+  },
+  "latency_median_ms": 194.8,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_sample",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "{\"subjects\": [{\"description\": \"A robotic arm with light grey brushed-metal upper arm and forearm structure, capped with a yellow plastic forearm shell and wrist cover, ending in a dark grey, nearly black rubber hand whose base and articulated fingers are all the same near-black rubber, tipped with teal-green rubberized fingertip pads.\", \"appearance_details\": \"Visible mechanical joints at shoulder, elbow, and wrist; small servo housings; subtle scuffs and fingerprints on the yellow plastic; slight matte sheen on the rubber hand; tiny status LED near the wrist glowing faint blue.\", \"location\": \"Center foreground, extending in from the upper right of frame\", \"relative_size\": \"Large within frame\", \"orientation\": \"Angled diagonally into the frame, hand facing down and slightly toward camera\", \"clothing\": \"\", \"expression\": \"\", \"gender\": \"\", \"age\": \"\", \"skin_tone_and_texture\": \"\", \"facial_features\": \"\", \"number_of_subjects\": 1, \"number_of_arms\": 1, \"number_of_legs\": 0}, {\"description\": \"A plush toy unicorn head, pastel lavender in color with small darker speckles scattered across the fabric, featuring a soft spiral horn, floppy embroidered eyes, and a pale pink yarn mane.\", \"appearance_details\": \"Slightly worn plush texture; tiny felt ears; a small stitched smile; the horn is iridescent silver-lavender; a bit of fluff peeks from the neck opening where the head is detached.\", \"location\": \"Center foreground, resting on the counter beneath the robot hand\", \"relative_size\": \"Medium within frame\", \"orientation\": \"Facing slightly toward camera-left\", \"clothing\": \"\", \"expression\": \"\", \"gender\": \"\", \"age\": \"\", \"skin_tone_and_texture\": \"\", \"facial_features\": \"\", \"number_of_subjects\": 1, \"number_of_arms\":",
+  "output_fps": 40.05,
+  "latency_ms": {
+   "median": 194.5,
+   "p95": 242.2,
+   "max": 244.2
+  },
+  "latency_median_ms": 194.5,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_neon",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through a futuristic neon city at night after rain. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Huge glowing pink, cyan and violet signs and holographic billboards cover the buildings, light haze hangs in the air, and the wet black road mirrors every colour. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.13,
+  "latency_ms": {
+   "median": 193.2,
+   "p95": 240.5,
+   "max": 242.1
+  },
+  "latency_median_ms": 193.2,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_autumn",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through an old city in late autumn at golden hour. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The trees are blazing orange and red, fallen leaves cover the sidewalks and blow across the road, and low golden sunlight rakes across the brick. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.05,
+  "latency_ms": {
+   "median": 194.2,
+   "p95": 240.3,
+   "max": 243.4
+  },
+  "latency_median_ms": 194.2,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_overgrown",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through a city abandoned for fifty years and overgrown by nature. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Ivy, moss and ferns climb over every building, grass and wildflowers break through the cracked road, the parked cars are rusted wrecks, and soft sunbeams fall through morning mist. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.07,
+  "latency_ms": {
+   "median": 196.3,
+   "p95": 241.6,
+   "max": 245.1
+  },
+  "latency_median_ms": 196.3,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_fog",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through a city at dawn in thick fog. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Dense pale fog swallows the far end of the street, headlights and lamps glow as soft halos, and the light is cold blue with a faint pink sunrise. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.07,
+  "latency_ms": {
+   "median": 193.1,
+   "p95": 240.3,
+   "max": 241.8
+  },
+  "latency_median_ms": 193.1,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_desert",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through a desert city during a red dust storm. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The buildings are pale sandstone and adobe, orange sand drifts across the road, the trees are dusty, and the whole sky glows deep orange. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.07,
+  "latency_ms": {
+   "median": 191.2,
+   "p95": 239.4,
+   "max": 240.5
+  },
+  "latency_median_ms": 191.2,
+  "history_chunks": 10
+ },
+ {
+  "name": "drive_storm",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "832x480",
+  "kind": "segmentation",
+  "rate_in_hz": 40,
+  "frames": 321,
+  "prompt": "Video from a car driving through a city in a blizzard at dusk. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Thick snow falls, deep snow covers the road, sidewalks, parked cars and trees, and warm yellow windows and street lamps glow in the blue dusk. Photorealistic, sharp detail, realistic materials, stable camera.",
+  "output_fps": 40.07,
+  "latency_ms": {
+   "median": 193.9,
+   "p95": 241.1,
+   "max": 242.3
+  },
+  "latency_median_ms": 193.9,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_greenhouse",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A lush tropical greenhouse. A long wet stone table fills the foreground and a small pink toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are giant green leaves, orchids and hanging vines under a glass roof, with bright soft sunlight and water droplets. Photorealistic, sharp detail.",
+  "output_fps": 40.05,
+  "latency_ms": {
+   "median": 194.1,
+   "p95": 241.2,
+   "max": 242.8
+  },
+  "latency_median_ms": 194.1,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_beach",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A wooden table on a tropical beach at sunset. The weathered table fills the foreground and a small blue toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are the sea, small waves, palm trees and a glowing orange and pink sky, with warm low sunlight and long shadows. Photorealistic, sharp detail.",
+  "output_fps": 40.04,
+  "latency_ms": {
+   "median": 195.1,
+   "p95": 241.6,
+   "max": 244.1
+  },
+  "latency_median_ms": 195.1,
+  "history_chunks": 10
+ },
+ {
+  "name": "robot_mars",
+  "variant": "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 620.70.10",
+  "size": "640x640",
+  "kind": "depth",
+  "rate_in_hz": 40,
+  "frames": 481,
+  "prompt": "A research outpost on the surface of Mars. A metal workbench dusted with red sand fills the foreground and a small white toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are red dunes, rocky cliffs, a white habitat dome and a rover under a hazy butterscotch sky, with hard sunlight. Photorealistic, sharp detail.",
+  "output_fps": 40.03,
+  "latency_ms": {
+   "median": 194.2,
+   "p95": 241.0,
+   "max": 243.5
+  },
+  "latency_median_ms": 194.2,
+  "history_chunks": 10
+ }
+]

@@ -1,0 +1,137 @@
+[
+ {
+  "name": "drive_afternoon",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "prompt": "Dashcam video from a car driving through a modern city on a clear late afternoon. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Warm low sunlight casts long shadows across the road and reflects off windows and car paint. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "seconds": 16
+ },
+ {
+  "name": "drive_rain",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "prompt": "Dashcam video from a car driving through a modern city in heavy rain under dark grey clouds. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "seconds": 16
+ },
+ {
+  "name": "drive_night",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "prompt": "Dashcam video from a car driving through a modern city at night. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "seconds": 16
+ },
+ {
+  "name": "drive_snow",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "prompt": "Dashcam video from a car driving through a modern city in winter. The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. Photorealistic, sharp detail, natural colours, realistic materials, stable camera.",
+  "seconds": 16
+ },
+ {
+  "name": "robot_kitchen",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A rustic farmhouse utility room with vibrant mustard yellow cabinets and a dark emerald green granite counter top in the foreground. A lavender speckled toy unicorn head rests on the counter, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Rows of labeled jars fill the shelves behind. Large north-facing window, diffused warm white light, moderate soft shadows. Photorealistic, sharp detail."
+ },
+ {
+  "name": "robot_workshop",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A busy woodworking workshop at dusk. A thick scarred oak workbench fills the foreground and a small red toy rests on it, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Behind it a pegboard wall holds saws, clamps and chisels, with a warm tungsten work lamp on the left casting long soft shadows and a blue evening window behind. Photorealistic, sharp detail."
+ },
+ {
+  "name": "robot_lab",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A bright modern robotics laboratory. A clean white laminate table fills the foreground and a small orange toy rests on it, gripped by the robot's hand. The robot arm is light grey metal from shoulder to wrist with a yellow plastic forearm and wrist cover; only the hand is dark grey, nearly black rubber with articulated fingers and teal-green fingertip pads. Behind it are glass partitions, monitors, green plants and steel equipment racks under even cool daylight from large windows. Photorealistic, sharp detail."
+ },
+ {
+  "name": "robot_sample",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12
+ },
+ {
+  "name": "drive_neon",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through a futuristic neon city at night after rain. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Huge glowing pink, cyan and violet signs and holographic billboards cover the buildings, light haze hangs in the air, and the wet black road mirrors every colour. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "drive_autumn",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through an old city in late autumn at golden hour. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The trees are blazing orange and red, fallen leaves cover the sidewalks and blow across the road, and low golden sunlight rakes across the brick. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "drive_overgrown",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through a city abandoned for fifty years and overgrown by nature. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Ivy, moss and ferns climb over every building, grass and wildflowers break through the cracked road, the parked cars are rusted wrecks, and soft sunbeams fall through morning mist. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "drive_fog",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through a city at dawn in thick fog. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Dense pale fog swallows the far end of the street, headlights and lamps glow as soft halos, and the light is cold blue with a faint pink sunrise. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "drive_desert",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through a desert city during a red dust storm. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. The buildings are pale sandstone and adobe, orange sand drifts across the road, the trees are dusty, and the whole sky glows deep orange. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "drive_storm",
+  "control": "drive_seg.mp4",
+  "kind": "segmentation",
+  "size": "832x480",
+  "seconds": 8,
+  "prompt": "Video from a car driving through a city in a blizzard at dusk. The camera moves smoothly forward along a wide street with white lane markings. Tall buildings with rows of windows line both sides, round trees and street lamps stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Thick snow falls, deep snow covers the road, sidewalks, parked cars and trees, and warm yellow windows and street lamps glow in the blue dusk. Photorealistic, sharp detail, realistic materials, stable camera."
+ },
+ {
+  "name": "robot_greenhouse",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A lush tropical greenhouse. A long wet stone table fills the foreground and a small pink toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are giant green leaves, orchids and hanging vines under a glass roof, with bright soft sunlight and water droplets. Photorealistic, sharp detail."
+ },
+ {
+  "name": "robot_beach",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A wooden table on a tropical beach at sunset. The weathered table fills the foreground and a small blue toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are the sea, small waves, palm trees and a glowing orange and pink sky, with warm low sunlight and long shadows. Photorealistic, sharp detail."
+ },
+ {
+  "name": "robot_mars",
+  "case": "example1",
+  "kind": "depth",
+  "size": "640x640",
+  "seconds": 12,
+  "prompt": "A research outpost on the surface of Mars. A metal workbench dusted with red sand fills the foreground and a small white toy rests on it, gripped by the robot's hand. The robot arm is glossy white and light grey metal with a yellow wrist cover; the hand is dark grey, nearly black rubber with articulated fingers. Behind it are red dunes, rocky cliffs, a white habitat dome and a rover under a hazy butterscotch sky, with hard sunlight. Photorealistic, sharp detail."
+ }
+]

@@ -351,6 +351,9 @@ VARIANTS: dict[str, tuple[dict, dict, dict]] = {
     "fp8g_vae": _v(_EAGER_OFF, _FP8, _VAE_CL, mc=_GRAPHS),
     "fp8c_vae_sdpa": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "TORCH_SDPA"}),
     "fp8c_vae_win16": _v(_EAGER_OFF, _FP8, _VAE_CL, extra={"kv_cache_inference_size": 16, "attention_sink_size": 1}),
+    # NVIDIA's documented faster settings (model card): compilation, CUDA graphs, channels_last codecs; +w30+s3 is its example's memory
+    "nv_fast": _v(_EAGER_OFF, _VAE_CL, mc=_GRAPHS),
+    "nv_compile": _v(_EAGER_OFF, _VAE_CL),
     "fp8g_vae_sage": _v(_EAGER_OFF, _FP8, _VAE_CL, {"diffusion_attention_backend": "SAGE_ATTN"}, mc=_GRAPHS),
 }
 

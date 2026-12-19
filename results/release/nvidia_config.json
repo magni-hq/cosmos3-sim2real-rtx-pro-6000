@@ -1,0 +1,11 @@
+{
+ "from": "transformer/config.json of nvidia/Cosmos3-Nano-Sim-Transfer",
+ "window_frames": 51,
+ "sink_frames": 1,
+ "t_list": [
+  1.0,
+  0.9375,
+  0.8333333333333334,
+  0.625
+ ]
+}
