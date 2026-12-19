@@ -200,7 +200,7 @@ TRANSFER_CASES = [
 def _bucket(size: str) -> str:
     """The model's resolution bucket for a request size."""
     w, h = map(int, size.split("x"))
-    return {960 * 544: "544", 1024 * 576: "576"}.get(w * h, "720" if w * h > 700_000 else "480")
+    return {960 * 544: "544", 1024 * 576: "576", 1152 * 640: "640"}.get(w * h, "720" if w * h > 700_000 else "480")
 
 
 def _transfer_requests(snap: Path, cases: list[tuple[str, str, str]]) -> list[dict]:

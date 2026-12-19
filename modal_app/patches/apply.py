@@ -190,11 +190,12 @@ PATCHES += [
 PATCHES.append(
     (
         "../cosmos3/resolution.py",
-        # In-between 16:9 sizes: 510 and 576 tokens per frame (832x480 has 390, 1280x720 has 920).
+        # In-between sizes near 16:9: 510, 576 and 720 tokens per frame (832x480 has 390, 1280x720 has 920).
         "VIDEO_RES_SIZE_INFO: dict[str, dict[str, tuple[int, int]]] = {\n",
         "VIDEO_RES_SIZE_INFO: dict[str, dict[str, tuple[int, int]]] = {\n"
         "    \"544\": {\"16,9\": (960, 544)},\n"
-        "    \"576\": {\"16,9\": (1024, 576)},\n",
+        "    \"576\": {\"16,9\": (1024, 576)},\n"
+        "    \"640\": {\"16,9\": (1152, 640)},\n",
     )
 )
 
