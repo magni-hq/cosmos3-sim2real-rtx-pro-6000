@@ -1,11 +1,12 @@
 # Live sim-to-real on one GPU
 
 Drive through a plain 3D city and see it as photoreal video, generated live at
-**40 fps** on a single RTX PRO 6000. Pick afternoon, rain, night or snow.
+**40 fps**, 960x544, on a single RTX PRO 6000. Pick afternoon, rain, night or snow.
 
-![Simulator on the left, generated video on the right, by day and by night](docs/demo.jpg)
+![The simulator next to the same moment generated as afternoon, night, rain and snow](docs/demo.jpg)
 
-*Left: the simulator. Right: what the model generates from it.*
+*Top left: the simulator. The rest: the same moment, generated live as afternoon,
+night, rain and snow.*
 
 The simulator controls the layout and motion; the model,
 [NVIDIA Cosmos 3 Nano Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
@@ -24,15 +25,14 @@ Live, with frames streaming in and out:
 
 | | Speed | Delay |
 | --- | --- | --- |
-| Driving demo in a browser, over the internet | **40 fps** | about 245 ms |
+| Driving, 960x544, on the server | **40 fps** for 40 s without a stall | 206 ms |
+| Driving demo in a browser, over the internet | **40 fps** | 260-280 ms, with short jumps to 400-560 ms |
 | Robot arm, 640x640, on the server | **40 fps** | 196 ms |
 
-Speed stays flat over a 45 s drive and a 20 s robot run.
-
-**Quality:** our version uses 2 denoising steps instead of 4 and remembers about
-a second of video plus the opening frames. On the driving and robot clips it
-looks as good as 4 steps by eye. Other scenes haven't been compared, and rain is
-the weakest look: the road comes out mostly dry.
+**Quality:** our version uses 2 denoising steps instead of 4 and remembers less than
+a second of video plus the opening frames. Over a 40 s drive it looks as good as 4
+steps by eye, and colours stay stable. Close buildings sometimes show faint streaks,
+with 4 steps too. Judged by eye on the driving and robot clips only.
 
 ## Run the demo
 
