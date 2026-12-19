@@ -381,6 +381,10 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
+        elif m == "pc0":  # needs +mc: forget the control spans of the pinned first frames
+            env["COSMOS_PIN_CONTROLS"] = "0"
+        elif m[:2] == "sp" and m[2:].isdigit():  # after +split: work units per attention block
+            env["COSMOS_FA2_SPLITS"] = m[2:]
         elif m in FP4_PARTS:  # needs +fuse+one: NVFP4 in the big pass
             env["COSMOS_FP4"] = FP4_PARTS[m]
         elif m == "check":  # needs +one: compare the one-pass velocity with separate passes

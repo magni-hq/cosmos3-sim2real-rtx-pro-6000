@@ -91,8 +91,8 @@ def bench():
         run.__name__ = f"fa2grp_s{splits}"
         return run
 
-    for w in (8, 10, 12):
-        for m in (390, 400):
+    for w in (6, 8, 10):  # 6 is about w8 with thinned pinned frames
+        for m in (390, 510, 920):
             n = 450 + 2 * w * m
             buf = torch.randn(2, 1, n + 800, 8, 128, device="cuda", dtype=torch.bfloat16)  # K/V live in a larger buffer
             q, k, v = torch.randn(1, m, 32, 128, device="cuda", dtype=torch.bfloat16), buf[0][:, :n], buf[1][:, :n]
@@ -100,7 +100,7 @@ def bench():
             with torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH):
                 ref = F.scaled_dot_product_attention(q.float().transpose(1, 2), kk, vv).transpose(1, 2)
             row = {}
-            for f in (cudnn_fused, flash_grouped, *(fa2(x) for x in (4, 5, 6, 7)), *(fa2_grouped(x) for x in (1, 3, 4, 5, 6, 7))):
+            for f in (cudnn_fused, flash_grouped, *(fa2(x) for x in (1, 2, 3, 4, 5, 6))):
                 try:
                     err = ((f(q, k, v).float() - ref).norm() / ref.norm()).item()
                     row[f.__name__] = (timed(lambda: f(q, k, v)), f"err {err:.1e}")
