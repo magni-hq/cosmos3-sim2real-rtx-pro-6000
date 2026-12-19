@@ -111,11 +111,13 @@ def plan_keep(layout, *, frame: int, window: int, sinks: int, controls: int | No
     if window < sinks + 2:
         raise ValueError("Merged commits need window_frames >= sink_frames + 2")
     oldest = frame - (window - sinks - 2)
-    drop_pinned_controls = os.environ.get("COSMOS_PIN_CONTROLS") == "0"
+    # COSMOS_PIN_CONTROLS=N keeps the control spans of only the first N pinned frames.
+    # With 0 the sky and street fill with invented objects after ~18 s.
+    pinned_controls = int(os.environ.get("COSMOS_PIN_CONTROLS", sinks))
     return [
         i
         for i, (kind, f) in enumerate(layout)
-        if (f < sinks and not (drop_pinned_controls and kind == "C" and f < min(oldest, frame - 1)))
+        if (f < sinks and not (kind == "C" and pinned_controls <= f < min(oldest, frame - 1)))
         or (f >= oldest and (kind == "G" or controls is None or f > frame - controls))
     ]
 
