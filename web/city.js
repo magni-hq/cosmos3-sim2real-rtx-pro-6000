@@ -15,14 +15,19 @@ const VIEW = 2;        // blocks kept around the car in each direction
 // colours (magenta sidewalks come out pink), so they are plausible real ones.
 const CLASSES = {
   road: ['#3f4043', '#5b5f66'], walk: ['#a8a299', '#8d9096'], building: ['#8a6a55', '#a7abb3'],
-  tree: ['#4e7a35', '#7c8f79'], pole: ['#6f7478', '#6d7178'], car: ['#c9ccd0', '#c3c7ce'], mark: ['#ffffff', '#d9dce1'],
+  tree: ['#4e7a35', '#7c8f79'], pole: ['#6f7478', '#6d7178'], mark: ['#ffffff', '#d9dce1'],
+  // Whatever is left blank here, the model invents, differently from frame to frame.
+  window: ['#34424f', '#6b7380'], lit: ['#34424f', '#6b7380'], shop: ['#26303a', '#5c646f'], glass: ['#171b20', '#4f565f'], tyre: ['#0f1113', '#33373d'],
+  silver: ['#dfe3e7', '#d3d6db'], black: ['#23262b', '#7d828b'], red: ['#8f1d1f', '#a9adb5'], blue: ['#20406f', '#9499a2'], white: ['#f4f5f6', '#e4e7eb'],
 };
+const PAINT = ['silver', 'black', 'white', 'blue', 'silver', 'red', 'black'];
 
 // Segmentation colours for other light and weather; a class left out keeps its colour above.
 export const PALETTES = {
-  Night: { sky: '#090d1a', road: '#1b1c20', walk: '#47433d', building: '#33281f', tree: '#18260f', pole: '#34373c', car: '#5c5f66', mark: '#b5b3a8' },
-  Rain: { sky: '#7a8087', road: '#1f2328', walk: '#55585c', building: '#63503f', tree: '#36502a', car: '#92979e', mark: '#c5cbd0' },
-  Snow: { sky: '#dde2e8', road: '#a3a7ab', walk: '#f3f6f9', building: '#836a5b', tree: '#5f6b58', car: '#dde1e6' },
+  Night: { sky: '#090d1a', road: '#1b1c20', walk: '#47433d', building: '#33281f', tree: '#18260f', pole: '#34373c', mark: '#b5b3a8',
+    window: '#12161c', lit: '#e0a850', shop: '#d9b878', glass: '#0b0d10', silver: '#6d7178', black: '#0e1013', red: '#3d0e0f', blue: '#101f36', white: '#85888c' },
+  Rain: { sky: '#7a8087', road: '#1f2328', walk: '#55585c', building: '#63503f', tree: '#36502a', mark: '#c5cbd0', window: '#2b353f', lit: '#c99f5c', shop: '#b08d58', silver: '#a9aeb4', white: '#c3c8cd' },
+  Snow: { sky: '#dde2e8', road: '#a3a7ab', walk: '#f3f6f9', building: '#836a5b', tree: '#5f6b58', window: '#4a5866', lit: '#4a5866', shop: '#3a4652' },
 };
 
 export function hash(...v) {
@@ -35,16 +40,31 @@ export function hash(...v) {
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
 
+// Car parts by class: body, glass, tyre. Faces +x.
 function carGeometry() {
-  // Side profile (length along x), extruded to the car's width. Faces +x.
-  const p = new THREE.Shape([[-2.2, 0.35], [2.2, 0.35], [2.25, 0.75], [1.2, 0.95], [0.5, 1.45], [-1.1, 1.47], [-1.9, 1.0], [-2.25, 0.95]]
-    .map(([x, y]) => new THREE.Vector2(x, y)));
-  const body = new THREE.ExtrudeGeometry(p, { depth: 1.7, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 1 })
-    .translate(0, 0, -0.85);
-  const parts = [flat(body)];
-  for (const x of [-1.35, 1.35]) for (const z of [-0.8, 0.8])
-    parts.push(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14).rotateX(Math.PI / 2).translate(x, 0.34, z).toNonIndexed());
-  return mergeGeometries(parts);
+  const side = (points, depth) => new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
+  const body = side([[-2.2, 0.35], [2.2, 0.35], [2.25, 0.75], [1.2, 0.95], [0.5, 1.45], [-1.1, 1.47], [-1.9, 1.0], [-2.25, 0.95]], 1.8);
+  const pane = (x0, y0, x1, y1) => new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) * 0.86, 0.05, 1.5).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
+  const glass = [side([[0.98, 0.99], [0.44, 1.38], [-0.28, 1.39], [-0.28, 0.99]], 1.84), side([[-0.38, 0.99], [-0.38, 1.39], [-1.02, 1.39], [-1.6, 1.02]], 1.84), pane(1.2, 0.95, 0.5, 1.45), pane(-1.9, 1.0, -1.1, 1.47)];
+  const tyre = [];
+  for (const x of [-1.35, 1.35]) for (const z of [-0.8, 0.8]) tyre.push(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 14).rotateX(Math.PI / 2).translate(x, 0.34, z).toNonIndexed());
+  return { body: flat(body), glass: mergeGeometries(glass.map(flat)), tyre: mergeGeometries(tyre) };
+}
+
+// Flat panels facing out of a wall, written straight into one buffer: a block has thousands.
+class Panels {
+  constructor() { this.position = []; this.normal = []; }
+  add(cx, y, cz, nx, nz, half, height) { // centre of the bottom edge, outward normal
+    const ax = -nz * half, az = nx * half, a = [cx - ax, y, cz - az], b = [cx + ax, y, cz + az], c = [cx + ax, y + height, cz + az], d = [cx - ax, y + height, cz - az];
+    this.position.push(...b, ...a, ...d, ...b, ...d, ...c);
+    for (let k = 0; k < 6; k++) this.normal.push(nx, 0, nz);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
+    return g;
+  }
 }
 
 function treeGeometry() {
@@ -82,11 +102,12 @@ export class City {
     this.geo = { car: carGeometry(), tree: treeGeometry(), lamp: lampGeometry() };
     this.mat = {};
     for (const [name, [seg, sim]] of Object.entries(CLASSES))
-      this.mat[name] = { seg: new THREE.MeshBasicMaterial({ color: seg }), sim: new THREE.MeshLambertMaterial({ color: sim }) };
+      this.mat[name] = { seg: new THREE.MeshBasicMaterial({ color: seg, side: THREE.DoubleSide }), sim: new THREE.MeshLambertMaterial({ color: sim, side: THREE.DoubleSide }) };
     this.blocks = new Map();
     this.traffic = [];
     for (let i = 0; i < 14; i++) {
-      const car = this.mesh(this.geo.car, 'car');
+      const car = new THREE.Group();
+      car.add(this.mesh(this.geo.car.body, PAINT[(3 * i) % PAINT.length]), this.mesh(this.geo.car.glass, 'glass'), this.mesh(this.geo.car.tyre, 'tyre'));
       this.traffic.push(car);
       this.scene.add(car);
     }
@@ -96,8 +117,12 @@ export class City {
     this.background = { sim: new THREE.Color('#cfd6df'), seg: new THREE.Color('#a9cbe8'), depth: new THREE.Color('#000000') };
   }
 
-  setPalette(colours = {}) {
-    for (const [name, [seg]] of Object.entries(CLASSES)) this.mat[name].seg.color.set(colours[name] ?? seg);
+  // detail 0: facades and cars are single flat colours; 1: every window and car part shows.
+  setPalette(colours = {}, detail = 1) {
+    const of = (name) => new THREE.Color(colours[name] ?? CLASSES[name][0]), car = of('silver').lerp(of('black'), 0.15);
+    const plain = { window: of('building'), lit: of('building'), shop: of('building') };
+    for (const name of ['glass', 'tyre', 'silver', 'black', 'red', 'blue', 'white']) plain[name] = car;
+    for (const name of Object.keys(CLASSES)) this.mat[name].seg.color.copy((plain[name] ?? of(name)).clone().lerp(of(name), detail));
     this.background.seg.set(colours.sky ?? '#a9cbe8');
   }
 
@@ -112,7 +137,9 @@ export class City {
     const g = new THREE.Group();
     const inner = PITCH - ROAD;
     g.position.set((i + 0.5) * PITCH, 0, (j + 0.5) * PITCH);
-    const parts = { walk: [box(inner, 0.16, inner)], building: [], tree: [], pole: [], car: [], mark: [] };
+    const parts = { walk: [box(inner, 0.16, inner)], building: [], tree: [], pole: [], mark: [] };
+    const panels = { window: new Panels(), lit: new Panels(), shop: new Panels() };
+    const add = (cls, g) => (parts[cls] ??= []).push(g);
     const lots = 3, side = (inner - 2 * WALK) / lots;
     for (let a = 0; a < lots; a++) for (let b = 0; b < lots; b++) {
       if (a === 1 && b === 1) continue;
@@ -124,6 +151,16 @@ export class City {
       for (let y = 4; y < h - 1; y += 3.6) parts.building.push(box(w + 0.5, 0.3, d + 0.5, x, y, z));
       for (let c = -0.5; c <= 0.51; c += 0.2) {
         parts.building.push(box(0.5, h, d + 0.5, x + c * (w - 0.5), 0.16, z), box(w + 0.5, h, 0.5, x, 0.16, z + c * (d - 0.5)));
+      }
+      // Two windows per floor between the pilasters, shop fronts at street level.
+      for (const [nx, nz, out, len] of [[1, 0, w / 2, d], [-1, 0, w / 2, d], [0, 1, d / 2, w], [0, -1, d / 2, w]]) for (let c = 0; c < 5; c++) {
+        const span = (len - 0.5) / 5, mid = -len / 2 + 0.25 + (c + 0.5) * span, at = (o) => [x + nx * (out + 0.03) - nz * o, z + nz * (out + 0.03) + nx * o];
+        const [sx, sz] = at(mid);
+        panels.shop.add(sx, 0.75, sz, nx, nz, span / 2 - 0.55, 2.6);
+        for (let y = 4, f = 0; y + 3 < h; y += 3.6, f++) for (const s of [-1, 1]) {
+          const [px, pz] = at(mid + (s * span) / 4.4);
+          panels[hash(i, j, a * 3 + b, f * 64 + c * 8 + (nx + 1) * 2 + nz + 1, s) < 0.35 ? 'lit' : 'window'].add(px, y + 0.85, pz, nx, nz, span * 0.15, 2);
+        }
       }
       parts.building.push(box(w + 1, 0.7, d + 1, x, h, z), box(w * 0.3, 2.4, d * 0.3, x + w * 0.15, h + 0.7, z));
     }
@@ -137,16 +174,29 @@ export class City {
           const t = this.geo.tree.clone().scale(0.8 + 0.5 * r, 0.8 + 0.5 * r, 0.8 + 0.5 * r);
           parts.tree.push(turn(t, along, edge - 1.1, r * 6));
         }
-        if (hash(i, j, 60 + s, k) < 0.6 && k < 5) parts.car.push(turn(this.geo.car, along + 5, edge + 1.15, 0));
+        if (hash(i, j, 60 + s, k) < 0.6 && k < 5) {
+          add(PAINT[Math.floor(hash(i, j, 70 + s, k) * PAINT.length)], turn(this.geo.car.body, along + 5, edge + 1.15, 0));
+          for (const cls of ['glass', 'tyre']) add(cls, turn(this.geo.car[cls], along + 5, edge + 1.15, 0));
+        }
       }
     }
     // Lane dashes on the two roads this block owns (its -x and -z sides).
     for (let k = -edge + 6; k < edge - 4; k += 8) {
       parts.mark.push(box(0.15, 0.012, 3, -PITCH / 2, 0, k), box(3, 0.012, 0.15, k, 0, -PITCH / 2));
     }
+    // Parking-lane lines, stop lines and crossings: on bare asphalt the model paints its own.
+    const stretch = 2 * (edge - 7);
+    for (const side of [-1, 1]) {
+      parts.mark.push(box(0.14, 0.012, stretch, -PITCH / 2 + side * 5.7, 0, 0), box(stretch, 0.012, 0.14, 0, 0, -PITCH / 2 + side * 5.7));
+      for (let k = -6.9; k <= 6.91; k += 1.15) {
+        parts.mark.push(box(0.55, 0.012, 2.8, -PITCH / 2 + k, 0, side * (edge - 2.4)), box(2.8, 0.012, 0.55, side * (edge - 2.4), 0, -PITCH / 2 + k));
+      }
+      parts.mark.push(box(5.4, 0.012, 0.4, -PITCH / 2 + side * 2.85, 0, side * (edge - 5.2)), box(0.4, 0.012, 5.4, side * (edge - 5.2), 0, -PITCH / 2 - side * 2.85));
+    }
     for (const [cls, list] of Object.entries(parts)) {
       if (list.length) g.add(this.mesh(mergeGeometries(list.map(flat)), cls));
     }
+    for (const [cls, p] of Object.entries(panels)) if (p.position.length) g.add(this.mesh(p.geometry(), cls));
     return g;
   }
 

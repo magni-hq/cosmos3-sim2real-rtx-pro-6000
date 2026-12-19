@@ -10,7 +10,8 @@ r.setSize(W, H, false);
 r.outputColorSpace = THREE.LinearSRGBColorSpace;
 document.body.append(r.domElement);
 const sim = new City(r, W, H);
-sim.setPalette(PALETTES[query.get('look')]);
-window.frame = (i, kind) => { const t = i / 30; sim.update(scriptedPose(t), t); sim.render(kind); return r.domElement.toDataURL('image/png').slice(22); };
+const look = PALETTES[query.get('look')], [from, to] = (query.get('detail') || '1,1').split(',').map(Number);
+const fps = Number(query.get('fps') || 30);  // detail goes from -> to between frames 20 and 100 of the clip
+window.frame = (i, kind) => { const t = i / 30, n = t * fps; sim.setPalette(look, from + (to - from) * Math.min(1, Math.max(0, (n - 20) / 80))); sim.update(scriptedPose(t), t); sim.render(kind); return r.domElement.toDataURL('image/png').slice(22); };
 window.ready = true;
 </script>

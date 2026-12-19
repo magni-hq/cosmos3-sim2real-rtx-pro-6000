@@ -7,6 +7,10 @@ const { W, H, FPS } = window.LIVE;  // frame size and control rate, from modal_a
 // When the browser or the connection stalls, pause the sim instead of sending a
 // burst: the server drains a backlog only slowly, so the delay would stay high.
 const MAX_AHEAD = Math.round(0.4 * FPS);  // frames sent but not returned yet; normal is about 11 of 40
+// The model keeps the style of its first frames. Flat colours there give a photoreal
+// start; fading the windows and car parts in afterwards pins the layout down. Full
+// detail, or any from the first frame, makes it copy the drawing instead.
+const DETAIL = 0.4, FADE = [20, 100];  // strength, first and last frame of the fade
 const MAX_ENCODING = 3;  // frames waiting in the video encoder
 const STREET = 'The camera glides along a wide asphalt street with white lane markings. '
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
@@ -67,12 +71,12 @@ function message(text) { $('msg').textContent = text; $('msg').hidden = !text; }
 function start() {
   session?.close();
   for (const b of $('looks').children) b.setAttribute('aria-pressed', b.textContent === look);
-  city.setPalette(PALETTES[look]);
-  session = new Session(LOOKS[look]);
+  session = new Session(look);
 }
 
 class Session {
-  constructor(prompt) {
+  constructor(look) {
+    this.look = look;
     this.car = new Car();
     this.pose = scriptedPose(0);
     this.frame = 0; this.got = 0; this.sentAt = []; this.queue = []; this.arrivals = []; this.lags = [];
@@ -99,7 +103,7 @@ class Session {
     url.search = location.search;
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
-    this.ws.onopen = () => this.ws.send(JSON.stringify({ prompt }));
+    this.ws.onopen = () => this.ws.send(JSON.stringify({ prompt: LOOKS[look] }));
     this.ws.onmessage = (e) => (typeof e.data === 'string' ? this.status(JSON.parse(e.data)) : this.receive(e.data));
     this.ws.onclose = () => { if (!this.closed) { this.close(); message('The stream ended. Pick a look to start again.'); } };
   }
@@ -116,6 +120,7 @@ class Session {
 
   draw() {
     const t = this.frame / FPS;
+    city.setPalette(PALETTES[this.look], DETAIL * Math.min(1, Math.max(0, (this.frame - FADE[0]) / (FADE[1] - FADE[0]))));
     city.update(this.pose, t);
     city.render('seg');
     ctlCtx.drawImage(renderer.domElement, 0, 0);
