@@ -1,9 +1,12 @@
-"""NVFP4 projections for the big pass (COSMOS_FP4=mlp|all). "all" drifts blue.
+"""NVFP4 projections for the big pass (COSMOS_FP4=up,down,attn).
 
 One-pass commits (merged_commit.py) run 3 frames of tokens through the model at
 once. At that size vLLM's 4-bit kernels are up to twice as fast as the FP8 ones
 (modal_app/gemm_bench.py). The last denoising step is a 1-frame pass (at most
 920 tokens) and stays in FP8: the picture depends on it most.
+
+Over a 40 s drive "down" stays as clean as FP8; "up" draws streaks on close
+facades and "attn" drifts blue.
 
 Both operands are W4A4 with a scale per 16 values. The weights are requantized
 from the FP8 copy already on the GPU; activations are scaled per forward.
@@ -16,7 +19,7 @@ import os
 import torch
 from torch import nn
 
-MODE = os.environ.get("COSMOS_FP4", "")
+PARTS = frozenset(x for x in os.environ.get("COSMOS_FP4", "").split(",") if x)
 MIN_TOKENS = 1000  # a 3-frame pass has at least 1170
 _MAX_E4M3, _MAX_E2M1 = 448.0, 6.0
 

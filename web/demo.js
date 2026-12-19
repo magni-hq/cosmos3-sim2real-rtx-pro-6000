@@ -1,7 +1,7 @@
 // Browser side of the live demo: run the sim, stream control frames to the
 // model at a fixed rate, and play back what it returns. Frame i out matches frame i in.
 import * as THREE from 'three';
-import { City, Car, scriptedPose } from './city.js';
+import { City, Car, PALETTES, scriptedPose } from './city.js';
 
 const { W, H, FPS } = window.LIVE;  // frame size and control rate, from modal_app/demo.py
 const MAX_AHEAD = 22;  // frames sent but not returned yet; the sim pauses beyond this
@@ -11,9 +11,15 @@ const STREET = 'The camera glides along a wide asphalt street with white lane ma
 const END = 'Photorealistic, sharp detail, natural colours, realistic materials, stable camera.';
 const LOOKS = {
   Afternoon: 'Smooth forward tracking shot through a modern city on a clear late afternoon, filmed above the road at eye level. ' + STREET + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
-  Rain: 'Smooth forward tracking shot through a modern city in heavy rain under dark grey clouds, filmed above the road at eye level. ' + STREET + 'The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. ' + END,
-  Night: 'Smooth forward tracking shot through a modern city at night, filmed above the road at eye level. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
-  Snow: 'Smooth forward tracking shot through a modern city in winter, filmed above the road at eye level. ' + STREET + 'Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. ' + END,
+  Rain: 'Heavy rain. Smooth forward tracking shot through a modern city in a downpour under dark grey clouds, filmed above the road at eye level. '
+    + 'The camera glides along a wide, soaking wet asphalt street with white lane markings that mirrors headlights, buildings and shop signs, with puddles along the kerb. '
+    + 'Tall brick, concrete and glass buildings with rows of lit windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the wet sidewalks, '
+    + 'parked cars line the kerb, and oncoming cars with headlights on pass on the left. The light is flat and cool. ' + END,
+  Night: 'Night-time, long after sunset. Smooth forward tracking shot through a dark modern city at night, filmed above the road at eye level. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
+  Snow: 'Heavy winter snow. Smooth forward tracking shot through a snow-covered modern city, filmed above the road at eye level. '
+    + 'The camera glides along a wide street covered in packed snow with dark tyre tracks. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. '
+    + 'Snow-covered evergreen trees and street lamps stand along white snowy sidewalks, parked cars with snow on their roofs line the kerb, and oncoming cars pass on the left. '
+    + 'Snowflakes fall, and the sky is overcast and white. ' + END,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -58,6 +64,7 @@ function message(text) { $('msg').textContent = text; $('msg').hidden = !text; }
 function start() {
   session?.close();
   for (const b of $('looks').children) b.setAttribute('aria-pressed', b.textContent === look);
+  city.setPalette(PALETTES[look]);
   session = new Session(LOOKS[look]);
 }
 
@@ -179,4 +186,4 @@ requestAnimationFrame(loop);
 const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 8)'])));
 clock.onmessage = () => session?.pump(performance.now());
 start();
-window.demo = { get session() { return session; } };
+window.demo = { LOOKS, PALETTES, get session() { return session; } };

@@ -1,6 +1,6 @@
 """Render the scripted drive through web/city.js into control clips on the volume.
 
-    modal run modal_app/drive_clip.py [--frames 241] [--size 1280x720 --name drive720]
+    modal run modal_app/drive_clip.py [--frames 241] [--size 1280x720 --name drive720 --kinds segmentation --fps 40]
 
 Writes controls/drive/drive_{depth,segmentation,sim}.mp4 and prompt.txt, which
 cosmos_bench.py accepts as `--case drive:depth:832x480`. CPU only.
@@ -28,8 +28,8 @@ PROMPT = (
 )
 
 
-@app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=1800)
-def render(frames: int, prompt: str, size: str, name: str) -> bytes:
+@app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=7200)
+def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int) -> bytes:
     import base64
     import functools
     import http.server
@@ -60,11 +60,13 @@ def render(frames: int, prompt: str, size: str, name: str) -> bytes:
         page.goto("http://127.0.0.1:8123/capture.html?size=" + size)
         page.wait_for_function("window.ready === true", timeout=60000)
         for kind, label in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
+            if label not in kinds.split(","):
+                continue
             with av.open(str(out / f"{name}_{label}.mp4"), "w") as c:
                 st = c.add_stream("libx264", rate=30)
                 st.width, st.height, st.pix_fmt, st.options = w, h, "yuv420p", {"crf": "10"}
                 for i in range(frames):
-                    png = base64.b64decode(page.evaluate("([i, k]) => window.frame(i, k)", [i, kind]))
+                    png = base64.b64decode(page.evaluate("([i, k]) => window.frame(i, k)", [i * 30 / fps, kind]))
                     img = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
                     if i in (0, 100, 150, 200):
                         stills.append(img[::2, ::2])
@@ -82,6 +84,6 @@ def render(frames: int, prompt: str, size: str, name: str) -> bytes:
 
 
 @app.local_entrypoint()
-def main(frames: int = 241, size: str = "832x480", name: str = "drive", sheet: str = "drive_sheet.png"):
-    Path(sheet).write_bytes(render.remote(frames, PROMPT, size, name))
+def main(frames: int = 241, size: str = "832x480", name: str = "drive", kinds: str = "depth,segmentation,sim", fps: int = 30, sheet: str = "drive_sheet.png"):
+    Path(sheet).write_bytes(render.remote(frames, PROMPT, size, name, kinds, fps))
     print("wrote", sheet)

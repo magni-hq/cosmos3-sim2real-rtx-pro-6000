@@ -370,6 +370,9 @@ SCHEDULES = {"t3a": "1,0.9375,0.625", "t3b": "1,0.8333333333,0.625", "t3c": "1,0
              "t1": "1", "t1a": "0.9375", "t1b": "0.8333333333", "t1c": "0.625"}  # below 1: from the last frame
 
 
+FP4_PARTS = {"f4u": "up", "f4d": "down", "f4m": "up,down", "f4": "up,down,attn"}
+
+
 def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
     """'<variant>[+tae|+taes][+tenc][+mc][+fuse[+tile]][+flash][+split][+t3a|...][+wN[+sN]][+cK]' -> (stage overrides, model_config overrides, request extra, env)."""
     base, *mods = name.split("+")
@@ -378,8 +381,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
-        elif m in ("f4m", "f4"):  # needs +fuse+one: NVFP4 in the big pass, MLPs only or all
-            env["COSMOS_FP4"] = {"f4m": "mlp", "f4": "all"}[m]
+        elif m in FP4_PARTS:  # needs +fuse+one: NVFP4 in the big pass
+            env["COSMOS_FP4"] = FP4_PARTS[m]
         elif m == "check":  # needs +one: compare the one-pass velocity with separate passes
             env["COSMOS_FUSE_CHECK"] = "/tmp/fuse_check.txt"
         elif m == "one":  # needs +mc: commit and first step in one pass

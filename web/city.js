@@ -18,6 +18,13 @@ const CLASSES = {
   tree: ['#4e7a35', '#7c8f79'], pole: ['#6f7478', '#6d7178'], car: ['#c9ccd0', '#c3c7ce'], mark: ['#ffffff', '#d9dce1'],
 };
 
+// Segmentation colours for other light and weather; a class left out keeps its colour above.
+export const PALETTES = {
+  Night: { sky: '#090d1a', road: '#1b1c20', walk: '#47433d', building: '#33281f', tree: '#18260f', pole: '#34373c', car: '#5c5f66', mark: '#b5b3a8' },
+  Rain: { sky: '#7a8087', road: '#1f2328', walk: '#55585c', building: '#63503f', tree: '#36502a', car: '#92979e', mark: '#c5cbd0' },
+  Snow: { sky: '#dde2e8', road: '#a3a7ab', walk: '#f3f6f9', building: '#836a5b', tree: '#5f6b58', car: '#dde1e6' },
+};
+
 function hash(...v) {
   let h = 2166136261;
   for (const x of v) { h ^= (x | 0) + 0x9e3779b9; h = Math.imul(h ^ (h >>> 15), 16777619); }
@@ -87,6 +94,11 @@ export class City {
     this.ground = ground;
     this.scene.add(ground);
     this.background = { sim: new THREE.Color('#cfd6df'), seg: new THREE.Color('#a9cbe8'), depth: new THREE.Color('#000000') };
+  }
+
+  setPalette(colours = {}) {
+    for (const [name, [seg]] of Object.entries(CLASSES)) this.mat[name].seg.color.set(colours[name] ?? seg);
+    this.background.seg.set(colours.sky ?? '#a9cbe8');
   }
 
   mesh(geometry, cls) {

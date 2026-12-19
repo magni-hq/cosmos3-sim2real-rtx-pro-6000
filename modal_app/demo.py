@@ -23,7 +23,7 @@ import modal
 
 from cosmos_bench import HF, MODELS, VOL, _bucket, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+f4m+t2a+w9+s4")
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+f4d+t2a+w8+s4")
 KIND = "segmentation"
 # The case must exist as a control clip for the warmup (drive_clip.py --size --name).
 CASE, SIZE = os.environ.get("COSMOS_DEMO_CASE", "drive544:960x544").split(":")
