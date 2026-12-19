@@ -31,7 +31,9 @@ Live, with frames streaming in and out at 40 a second:
 | 17 driving and robot sessions, timed on the server | **40 fps** | 194 ms |
 | The demo in a laptop browser, over the internet, until the frame arrives back | **40 fps** | 252 ms |
 
-Delays are medians. The numbers are in [`results/release`](results/release).
+Delays are medians. The numbers are in [`results/release`](results/release), with
+the speedup step by step in [`steps.json`](results/release/steps.json). How it works is in
+[the article](https://www.magnihq.com/blog/introducing-sim2real).
 
 ## The trade
 

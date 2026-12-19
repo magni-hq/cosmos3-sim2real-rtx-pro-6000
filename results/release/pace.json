@@ -2,7 +2,7 @@
  "case": "drive:segmentation:832x480",
  "frames": 241,
  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
- "note": "paired run on one machine, Dec 19 2026 UTC, from main at daf5d2c; runs[0] is warmup",
+ "note": "paired run on one machine, Dec 19 2026 UTC, from main at 9f8eec5; runs[0] is warmup",
  "nvidia": {
   "runs": [
    {

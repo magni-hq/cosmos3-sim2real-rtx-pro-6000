@@ -7,6 +7,8 @@ results/**/*.mp4
 results/**/*.png
 results/inputs/
 results/**/server.log
-!results/sim2real_baseline_split.mp4
-!results/bimanual_baseline.mp4
 third_party/
+.env*
+.claude/
+CLAUDE.md
+AGENTS.md
