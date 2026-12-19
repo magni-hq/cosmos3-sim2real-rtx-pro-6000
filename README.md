@@ -1,7 +1,8 @@
 # Live sim-to-real on one GPU
 
-Drive through a plain 3D city and see it as photoreal video, generated live at
-**40 fps**, 960x544, on a single RTX PRO 6000. Pick afternoon, rain, night or snow.
+Drive through a plain 3D city or warehouse and see it as photoreal video, generated live at
+**40 fps**, 960x544, on a single RTX PRO 6000. In the city, pick
+afternoon, rain, night or snow.
 
 ![The simulator next to the same moment generated as afternoon, night, rain and snow](docs/demo.jpg)
 
@@ -26,13 +27,15 @@ Live, with frames streaming in and out:
 | | Speed | Delay |
 | --- | --- | --- |
 | Driving, 960x544, on the server | **40 fps** for 40 s without a stall | 206 ms |
-| Driving demo in a browser, over the internet | **40 fps** over 2 minutes | about 255 ms, 283 ms at most |
+| City demo in a browser, over the internet | **40 fps** | about 255 ms, with occasional jumps |
+| Warehouse demo in a browser, over the internet | **40 fps** | about 270 ms, with jumps up to 508 ms |
 | Robot arm, 640x640, on the server | **40 fps** | 196 ms |
 
 **Quality:** our version uses 2 denoising steps instead of 4 and remembers less than
 a second of video plus the opening frames. Over a 40 s drive it looks as good as 4
 steps by eye, and colours stay stable. Close buildings sometimes show faint streaks,
-with 4 steps too. Judged by eye on the driving and robot clips only.
+with 4 steps too. In the warehouse the model
+sometimes invents markings on the bare floor. Judged by eye on a few clips.
 
 ## Run the demo
 
