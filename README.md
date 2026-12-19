@@ -26,7 +26,7 @@ Live, with frames streaming in and out:
 | | Speed | Delay |
 | --- | --- | --- |
 | Driving, 960x544, on the server | **40 fps** for 40 s without a stall | 206 ms |
-| Driving demo in a browser, over the internet | **40 fps** | 260-280 ms, with short jumps to 400-560 ms |
+| Driving demo in a browser, over the internet | **40 fps** over 2 minutes | about 255 ms, 283 ms at most |
 | Robot arm, 640x640, on the server | **40 fps** | 196 ms |
 
 **Quality:** our version uses 2 denoising steps instead of 4 and remembers less than
