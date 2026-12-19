@@ -63,6 +63,30 @@ def commit_and_first_step(pipe, state, latent, control, *, frame_idx: int, seed:
     tokens = common["geometry"].vision_tokens_per_frame
     state.dense_kv_by_branch[pipe._MAIN_BRANCH] = cache.commit(2 * tokens)
     pipe._first_velocity = output.video[:, :, -1:].float()
+    if os.environ.get("COSMOS_FUSE_CHECK") and chunk in (5, 20):
+        _check(pipe, state, latent, control, noise, frame_idx=frame_idx, common=common)
+
+
+def _check(pipe, state, latent, control, noise, *, frame_idx: int, common: dict) -> None:
+    """Print how far the one-pass velocity is from separate passes, next to the
+    distance a wrong frame position causes."""
+    cache, tokens = state.dense_attention, common["geometry"].vision_tokens_per_frame
+    plain = dict(frame_start=frame_idx + 1, condition_vision=False, commit_current=False, **common)
+    t = pipe.scheduler.timesteps[:1]
+    fused = pipe._first_velocity
+    cache.history_length -= 2 * tokens
+    pipe._transformer_forward(
+        state, torch.cat((latent, control), dim=2), torch.zeros(1, device=pipe.device), frame_start=frame_idx,
+        condition_vision=True, commit_current=True, frame_causal=True, **common,
+    )
+    apart = pipe._transformer_forward(state, noise.to(pipe.dtype), t, **plain).video.float()
+    again = pipe._transformer_forward(state, noise.to(pipe.dtype), t, **plain).video.float()
+    wrong = pipe._transformer_forward(state, noise.to(pipe.dtype), t, **dict(plain, frame_start=frame_idx + 2)).video.float()
+    rel = lambda x: round(((x - apart).norm() / apart.norm()).item(), 5)
+    line = f"FUSE_CHECK chunk {frame_idx + 1}: fused {rel(fused)} repeat {rel(again)} wrong-position {rel(wrong)}"
+    print(line, flush=True)
+    with open(os.environ["COSMOS_FUSE_CHECK"], "a") as f:
+        f.write(line + "\n")
 
 
 def control_keep() -> int | None:

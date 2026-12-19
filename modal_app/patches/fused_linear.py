@@ -16,11 +16,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from . import tiled_gemm
+from . import fp4_gemm, tiled_gemm
 
 
 class FusedFp8Linear(nn.Module):
-    def __init__(self, layers, tile_n: int):
+    def __init__(self, layers, tile_n: int, fp4: bool = False):
         super().__init__()
         self.tile_n = tile_n if tiled_gemm.enabled() else 0
         self.widths = [layer.weight.shape[1] for layer in layers]  # weights are column-major [K, N]
@@ -31,6 +31,7 @@ class FusedFp8Linear(nn.Module):
         ).reshape(-1, 1).contiguous()
         self.register_buffer("weight", weight.t(), persistent=False)
         self.register_buffer("weight_scale", scale, persistent=False)
+        self.fp4 = fp4_gemm.Fp4Weight(weight, scale) if fp4 else None
         start = 0
         for layer, n in zip(layers, self.widths):  # share storage, so nothing is held twice
             layer.weight.data = weight[start : start + n].t()
@@ -39,7 +40,10 @@ class FusedFp8Linear(nn.Module):
     def forward(self, x: torch.Tensor):
         from vllm import _custom_ops as ops
 
-        x_q, x_s = self.quant_fp8(x.view(-1, x.shape[-1]), None, None)
+        x2 = x.view(-1, x.shape[-1])
+        if self.fp4 is not None and x2.shape[0] >= fp4_gemm.MIN_TOKENS:
+            return self.fp4(x2).view(*x.shape[:-1], -1).split(self.widths, dim=-1)
+        x_q, x_s = self.quant_fp8(x2, None, None)
         if self.tile_n and x_q.shape[0] <= tiled_gemm.MAX_TOKENS:
             raw = tiled_gemm.fp8_gemm(x_q, self.weight.t(), self.tile_n)
             out = (raw.float() * x_s * self.weight_scale.t()).to(x.dtype)
@@ -68,9 +72,11 @@ class SplitFp8Linear(nn.Module):
 class FusedGatedMLP(nn.Module):
     def __init__(self, mlp):
         super().__init__()
-        self.gate_up = FusedFp8Linear([mlp.gate_proj, mlp.up_proj], tile_n=192)
+        self.gate_up = FusedFp8Linear([mlp.gate_proj, mlp.up_proj], tile_n=192, fp4=bool(fp4_gemm.MODE))
         split = os.environ.get("COSMOS_SPLIT_DOWN") == "1"
         self.down_proj = SplitFp8Linear(mlp.down_proj) if split else mlp.down_proj
+        if fp4_gemm.MODE:
+            self.down_proj = fp4_gemm.Fp4Above(self.down_proj, mlp.down_proj)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         gate, up = self.gate_up(x)
@@ -91,6 +97,8 @@ def prepare(transformer) -> None:
         parts = [attn.to_q, attn.to_k, attn.to_v, layer.mlp.gate_proj, layer.mlp.up_proj]
         if any(p.weight.dtype != torch.float8_e4m3fn or p.weight_scale.numel() != 1 for p in parts):
             raise ValueError("COSMOS_FUSE_GEMM needs per-tensor FP8 weights")
-        attn.fused_qkv = FusedFp8Linear(parts[:3], tile_n=256)
+        attn.fused_qkv = FusedFp8Linear(parts[:3], tile_n=256, fp4=fp4_gemm.MODE == "all")
+        if fp4_gemm.MODE == "all":
+            attn.to_out = fp4_gemm.Fp4Above(attn.to_out, attn.to_out)
         layer.mlp = FusedGatedMLP(layer.mlp)
     transformer._gemm_fused = True

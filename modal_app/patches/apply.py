@@ -187,8 +187,19 @@ PATCHES += [
     ),
 ]
 
+PATCHES.append(
+    (
+        "../cosmos3/resolution.py",
+        # In-between 16:9 sizes: 510 and 576 tokens per frame (832x480 has 390, 1280x720 has 920).
+        "VIDEO_RES_SIZE_INFO: dict[str, dict[str, tuple[int, int]]] = {\n",
+        "VIDEO_RES_SIZE_INFO: dict[str, dict[str, tuple[int, int]]] = {\n"
+        "    \"544\": {\"16,9\": (960, 544)},\n"
+        "    \"576\": {\"16,9\": (1024, 576)},\n",
+    )
+)
+
 # Files copied into the package directory.
-VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py", "schedule.py"]
+VENDORED = ["taehv_decode.py", "taehv.py", "merged_commit.py", "taehv_encode.py", "chunk_timer.py", "fused_linear.py", "tiled_gemm.py", "flash_gqa.py", "live_bridge.py", "schedule.py", "fp4_gemm.py"]
 
 
 def main(root: str) -> None:

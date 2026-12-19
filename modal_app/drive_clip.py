@@ -19,11 +19,11 @@ image = (
 app = modal.App("cosmos3-drive-clip")
 VOL = modal.Volume.from_name("cosmos3-hf-cache")
 PROMPT = (
-    "Dashcam video from a car driving through a modern city on a clear late afternoon. The camera is mounted behind the "
-    "windshield and moves smoothly forward along a wide asphalt street with white lane markings. Tall brick, concrete and "
+    "Smooth forward tracking shot through a modern city on a clear late afternoon, filmed above the road at eye level. The "
+    "camera glides along a wide asphalt street with white lane markings. Tall brick, concrete and "
     "glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand "
     "along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. Warm low sunlight casts long "
-    "shadows across the road and reflects off windows and car paint. The car reaches an intersection and turns right onto "
+    "shadows across the road and reflects off windows and car paint. The camera reaches an intersection and turns right onto "
     "another street. Photorealistic, sharp detail, natural colours, realistic materials, stable camera."
 )
 

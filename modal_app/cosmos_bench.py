@@ -200,7 +200,7 @@ TRANSFER_CASES = [
 def _bucket(size: str) -> str:
     """The model's resolution bucket for a request size."""
     w, h = map(int, size.split("x"))
-    return "720" if w * h > 700_000 else "480"
+    return {960 * 544: "544", 1024 * 576: "576"}.get(w * h, "720" if w * h > 700_000 else "480")
 
 
 def _transfer_requests(snap: Path, cases: list[tuple[str, str, str]]) -> list[dict]:
@@ -378,6 +378,10 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
     for m in mods:
         if m == "mc":
             env["COSMOS_MERGE_COMMITS"] = "1"
+        elif m in ("f4m", "f4"):  # needs +fuse+one: NVFP4 in the big pass, MLPs only or all
+            env["COSMOS_FP4"] = {"f4m": "mlp", "f4": "all"}[m]
+        elif m == "check":  # needs +one: compare the one-pass velocity with separate passes
+            env["COSMOS_FUSE_CHECK"] = "/tmp/fuse_check.txt"
         elif m == "one":  # needs +mc: commit and first step in one pass
             env["COSMOS_FUSE_FIRST"] = "1"
         elif m == "fuse":
@@ -474,6 +478,7 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     outdir = Path(HF) / "results" / "sweep" / stamp
     outdir.mkdir(parents=True, exist_ok=True)
+    print("outdir", outdir, flush=True)
     port = 8000
     summary: dict = {"case": case, "frames": frames, "variants": {}}
     ref_video: Path | None = None
@@ -527,6 +532,10 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
                 proc.kill()
             log.close()
             time.sleep(5)
+        check = Path("/tmp/fuse_check.txt")
+        if check.exists():
+            rec["fuse_check"] = check.read_text().splitlines()
+            check.unlink()
         good = [r for r in rec["runs"] if r.get("ok")]
         if len(good) > 1:
             rec["steady_fps"] = round(max(r["fps"] for r in good[1:]), 2)

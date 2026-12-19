@@ -21,12 +21,15 @@ from pathlib import Path
 
 import modal
 
-from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
+from cosmos_bench import HF, MODELS, VOL, _bucket, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4")
-KIND, W, H = "segmentation", 832, 480
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+f4m+t2a+w9+s4")
+KIND = "segmentation"
+# The case must exist as a control clip for the warmup (drive_clip.py --size --name).
+CASE, SIZE = os.environ.get("COSMOS_DEMO_CASE", "drive544:960x544").split(":")
+W, H = map(int, SIZE.split("x"))
 MAX_SECONDS = 180
-FPS = 40  # keep in step with web/demo.js
+FPS = int(os.environ.get("COSMOS_DEMO_FPS", "40"))
 LIVE_PORT = 9100
 IDLE_MINUTES = 10
 # Near the viewer: unpinned, a container once landed in Seoul and added 200 ms.
@@ -44,7 +47,7 @@ class Demo:
     def start(self):
         self.cfg = MODELS["transfer"]
         snap = _snapshot(self.cfg["repo"])
-        self.req = _transfer_requests(snap, [("drive", KIND, f"{W}x{H}")])[0]
+        self.req = _transfer_requests(snap, [(CASE, KIND, SIZE)])[0]
         stage, mc, self.extra, env = _resolve_variant(VARIANT)
         _write_deploy(Path("/tmp/deploy.yaml"), stage, mc)
         self.proc = subprocess.Popen(
@@ -66,15 +69,15 @@ class Demo:
     def generate(self, prompt: str, frames: int, session: str):
         import requests
 
-        extra = dict({"resolution": "480", "seg": {"control_path": self.req["control"]}}, **self.extra,
+        extra = dict({"resolution": _bucket(SIZE), "seg": {"control_path": self.req["control"]}}, **self.extra,
                      session_id=session, reset=True, close_session=True)
-        form = {"model": self.cfg["repo"], "prompt": prompt, "size": f"{W}x{H}", "num_frames": str(frames),
+        form = {"model": self.cfg["repo"], "prompt": prompt, "size": SIZE, "num_frames": str(frames),
                 "fps": "30", "seed": "2025", "extra_params": json.dumps(extra)}
         return requests.post("http://127.0.0.1:8000/v1/videos/sync", data=form, timeout=7200)
 
     def web(self, key: str):
         from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-        from fastapi.responses import FileResponse
+        from fastapi.responses import FileResponse, HTMLResponse
 
         api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -85,7 +88,9 @@ class Demo:
         def index(request: Request):
             if not allowed(request.query_params):
                 raise HTTPException(403)
-            return FileResponse("/web/index.html")
+            page = Path("/web/index.html").read_text(encoding="utf-8")
+            live = json.dumps({"W": W, "H": H, "FPS": FPS})
+            return HTMLResponse(page.replace("<!--live-->", f"<script>window.LIVE = {live}</script>"))
 
         @api.get("/{name}.js")
         def script(name: str):
@@ -155,9 +160,9 @@ class Demo:
         enc = av.CodecContext.create("libx264", "w")
         enc.width, enc.height, enc.pix_fmt, enc.time_base = W, H, "yuv420p", Fraction(1, FPS)
         enc.framerate = Fraction(FPS, 1)
-        enc.bit_rate, enc.gop_size, enc.max_b_frames = 6_000_000, 60, 0
+        enc.bit_rate, enc.gop_size, enc.max_b_frames = 8_000_000, 60, 0
         enc.options = {"preset": "veryfast", "tune": "zerolatency", "profile": "baseline", "level": "3.1",
-                       "maxrate": "6M", "bufsize": "1M"}
+                       "maxrate": "8M", "bufsize": "1M"}
         count = 0
 
         def encode(rgb) -> bytes:
@@ -207,6 +212,7 @@ class Demo:
     image=image, gpu="RTX-PRO-6000", volumes={HF: VOL}, secrets=[modal.Secret.from_name("huggingface")],
     timeout=4 * 3600, max_containers=1, cpu=16, memory=131072,
     region=REGION,
+    env={"COSMOS_DEMO_VARIANT": VARIANT, "COSMOS_DEMO_CASE": f"{CASE}:{SIZE}", "COSMOS_DEMO_FPS": str(FPS)},
 )
 def serve(key: str):
     import uvicorn

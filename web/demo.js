@@ -3,20 +3,22 @@
 import * as THREE from 'three';
 import { City, Car, scriptedPose } from './city.js';
 
-const W = 832, H = 480, FPS = 40;  // control and playback rate; keep in step with modal_app/demo.py
+const { W, H, FPS } = window.LIVE;  // frame size and control rate, from modal_app/demo.py
 const MAX_AHEAD = 22;  // frames sent but not returned yet; the sim pauses beyond this
-const STREET = 'The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. '
+const STREET = 'The camera glides along a wide asphalt street with white lane markings. '
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
   + 'stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. ';
 const END = 'Photorealistic, sharp detail, natural colours, realistic materials, stable camera.';
 const LOOKS = {
-  Afternoon: 'Dashcam video from a car driving through a modern city on a clear late afternoon. ' + STREET + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
-  Rain: 'Dashcam video from a car driving through a modern city in heavy rain under dark grey clouds. ' + STREET + 'The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. ' + END,
-  Night: 'Dashcam video from a car driving through a modern city at night. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
-  Snow: 'Dashcam video from a car driving through a modern city in winter. ' + STREET + 'Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. ' + END,
+  Afternoon: 'Smooth forward tracking shot through a modern city on a clear late afternoon, filmed above the road at eye level. ' + STREET + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
+  Rain: 'Smooth forward tracking shot through a modern city in heavy rain under dark grey clouds, filmed above the road at eye level. ' + STREET + 'The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. ' + END,
+  Night: 'Smooth forward tracking shot through a modern city at night, filmed above the road at eye level. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
+  Snow: 'Smooth forward tracking shot through a modern city in winter, filmed above the road at eye level. ' + STREET + 'Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. ' + END,
 };
 
 const $ = (id) => document.getElementById(id);
+for (const id of ['sim', 'real']) Object.assign($(id), { width: W, height: H });
+$('sim').parentElement.parentElement.style.setProperty('--ratio', `${W} / ${H}`);
 const simCtx = $('sim').getContext('2d'), realCtx = $('real').getContext('2d');
 const ctl = new OffscreenCanvas(W, H), ctlCtx = ctl.getContext('2d', { alpha: false });
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -75,7 +77,7 @@ class Session {
       },
       error: failed,
     });
-    this.encoder.configure({ codec: 'avc1.42E01F', width: W, height: H, framerate: FPS, bitrate: 5e6,
+    this.encoder.configure({ codec: 'avc1.42E01F', width: W, height: H, framerate: FPS, bitrate: 6e6,
       latencyMode: 'realtime', hardwareAcceleration: 'prefer-software', avc: { format: 'annexb' } });
     this.decoder = new VideoDecoder({ output: (f) => this.queue.push(f), error: failed });
     this.decoder.configure({ codec: 'avc1.42E01F', optimizeForLatency: true });

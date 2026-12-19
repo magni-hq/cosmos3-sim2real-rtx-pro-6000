@@ -14,7 +14,7 @@ image = modal.Image.from_registry("vllm/vllm-omni:cosmos3").entrypoint([])
 app = modal.App("cosmos3-gemm-bench")
 SHAPES = {"q/o 4096->4096": (4096, 4096), "k/v 4096->1024": (4096, 1024),
           "mlp up 4096->12288": (4096, 12288), "mlp down 12288->4096": (12288, 4096)}
-MS = [128, 192, 256, 320, 384, 390, 400, 448, 512, 640, 768, 780, 800, 1024]
+MS = [128, 192, 256, 320, 384, 390, 400, 448, 512, 640, 768, 780, 800, 1024, 1530, 1840, 2760]
 
 
 @app.function(image=image, gpu="RTX-PRO-6000", timeout=900)
