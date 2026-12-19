@@ -155,10 +155,14 @@ class Demo:
         def decode(data: bytes) -> list:
             return [f.to_ndarray(format="rgb24") for f in dec.decode(av.Packet(data))]
 
+        received = []  # arrival time of each control frame
+
         async def upstream():
             while True:
                 data = await ws.receive_bytes()
+                arrived = time.perf_counter()
                 for frame in await asyncio.to_thread(decode, data):
+                    received.append(arrived)
                     if frame.shape != (H, W, 3):
                         raise ValueError(f"expected {W}x{H} frames, got {frame.shape}")
                     await loop.sock_sendall(conn, memoryview(np.ascontiguousarray(frame)).cast("B"))
@@ -172,14 +176,17 @@ class Demo:
         count = 0
 
         def encode(rgb) -> bytes:
-            """One H.264 access unit per frame, prefixed with a key-frame flag byte."""
+            """One H.264 access unit per frame, after a key-frame flag byte and the
+            milliseconds this frame spent on the server (2 bytes)."""
             nonlocal count
             frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
-            frame.pts, count = count, count + 1
+            index = frame.pts = count
+            count += 1
             packets = enc.encode(frame)
             if len(packets) != 1:
                 raise RuntimeError(f"expected one packet per frame, got {len(packets)}")
-            return bytes([packets[0].is_keyframe]) + bytes(packets[0])
+            spent = min(65535, round(1000 * (time.perf_counter() - received[index])))
+            return bytes([packets[0].is_keyframe]) + spent.to_bytes(2, "big") + bytes(packets[0])
 
         async def downstream():
             while True:

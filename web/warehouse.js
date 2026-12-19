@@ -106,6 +106,8 @@ export class Warehouse {
     this.cells = new Map();
     this.arms = [];
     this.trucks = Array.from({ length: 5 }, () => { const g = this.group(this.truck); this.scene.add(g); return g; });
+    this.lead = this.group(this.truck);  // drives ahead of the camera on the scripted route
+    this.scene.add(this.lead);
     this.ground = this.mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), 'floor');
     this.roof = this.mesh(new THREE.PlaneGeometry(400, 400).rotateX(Math.PI / 2).translate(0, CEILING, 0), 'ceiling');
     this.scene.add(this.ground, this.roof);
@@ -133,6 +135,7 @@ export class Warehouse {
     const part = (g, cls, parent) => { const m = this.mesh(g, cls); parent.add(m); return m; };
     this.armGeo ??= { base: cylinder(0.24, 0.35), upper: cylinder(0.13, 1.05), fore: cylinder(0.1, 0.95), joint: new THREE.SphereGeometry(0.19, 14, 10), hand: box(0.34, 0.08, 0.34, 0, 0.95), held: box(0.42, 0.34, 0.42, 0, 1.03) };
     const root = new THREE.Group(), shoulder = new THREE.Group(), elbow = new THREE.Group();
+    root.scale.setScalar(1.45);
     root.position.y = 0.45; shoulder.position.y = 0.4; elbow.position.y = 1.05;
     part(this.armGeo.base, 'robot', root); part(this.armGeo.joint, 'dark', shoulder); part(this.armGeo.upper, 'robot', shoulder);
     part(this.armGeo.joint, 'dark', elbow); part(this.armGeo.fore, 'robot', elbow); part(this.armGeo.hand, 'dark', elbow); part(this.armGeo.held, 'boxA', elbow);
@@ -142,7 +145,7 @@ export class Warehouse {
   }
 
   buildCell(i, j) { // the aisle at x = i * AISLE and the rack to its right
-    const g = this.group(this.fixed), r = hash(i, j, 7), station = hash(i, j, 8) < 0.3;
+    const g = this.group(this.fixed), r = hash(i, j, 7), station = hash(i, j, 8) < 0.55;
     g.position.set(i * AISLE, 0, j * CELL);
     const rack = this.group(this.racks[Math.floor(r * VARIANTS)][station ? 1 : 0]);
     rack.position.set(AISLE / 2, 0, CELL / 2);
@@ -180,6 +183,10 @@ export class Warehouse {
       t.position.set(x + ((((s - x + span / 2) % span) + span) % span) - span / 2, 0, row * CELL + (dir > 0 ? 2.3 : -2.3));
       t.rotation.y = dir > 0 ? 0 : Math.PI;
     });
+    const ahead = scriptedPose(time + 3.2);
+    this.lead.position.set(ahead.x, 0, ahead.z);
+    this.lead.rotation.y = ahead.yaw + Math.PI / 2;
+    this.lead.visible = Math.hypot(ahead.x - x, ahead.z - z) > 4;
     this.camera.position.set(x, 1.7, z);
     this.camera.rotation.set(-0.05, yaw, 0);
   }
