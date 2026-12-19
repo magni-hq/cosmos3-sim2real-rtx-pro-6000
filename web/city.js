@@ -24,8 +24,6 @@ const PAINT = ['silver', 'black', 'white', 'blue', 'silver', 'red', 'black'];
 
 // Segmentation colours for other light and weather; a class left out keeps its colour above.
 export const PALETTES = {
-  Night: { sky: '#090d1a', road: '#1b1c20', walk: '#47433d', building: '#33281f', tree: '#18260f', pole: '#34373c', mark: '#b5b3a8',
-    window: '#12161c', lit: '#e0a850', shop: '#d9b878', glass: '#0b0d10', silver: '#6d7178', black: '#0e1013', red: '#3d0e0f', blue: '#101f36', white: '#85888c' },
   Rain: { sky: '#7a8087', road: '#1f2328', walk: '#55585c', building: '#63503f', tree: '#36502a', mark: '#c5cbd0', window: '#2b353f', lit: '#c99f5c', shop: '#b08d58', silver: '#a9aeb4', white: '#c3c8cd' },
   Snow: { sky: '#dde2e8', road: '#a3a7ab', walk: '#f3f6f9', building: '#836a5b', tree: '#5f6b58', window: '#4a5866', lit: '#4a5866', shop: '#3a4652' },
 };

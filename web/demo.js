@@ -8,9 +8,9 @@ const { W, H, FPS } = window.LIVE;  // frame size and control rate, from modal_a
 // burst: the server drains a backlog only slowly, so the delay would stay high.
 const MAX_AHEAD = Math.round(0.4 * FPS);  // frames sent but not returned yet; normal is about 11 of 40
 // The model keeps the style of its first frames. Flat colours there give a photoreal
-// start; fading the windows and car parts in afterwards pins the layout down. Full
-// detail, or any from the first frame, makes it copy the drawing instead.
-const DETAIL = 0.4, FADE = [20, 100];  // strength, first and last frame of the fade
+// start; fading faint windows and car parts in afterwards pins the layout down. More
+// (0.2 and up), or any from the first frame, slides into copying the drawing within 35 s.
+const DETAIL = 0.1, FADE = [20, 100];  // strength, first and last frame of the fade
 const MAX_ENCODING = 3;  // frames waiting in the video encoder
 const STREET = 'The camera glides along a wide asphalt street with white lane markings. '
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
@@ -22,7 +22,6 @@ const LOOKS = {
     + 'The camera glides along a wide, soaking wet asphalt street with white lane markings that mirrors headlights, buildings and shop signs, with puddles along the kerb. '
     + 'Tall brick, concrete and glass buildings with rows of lit windows and ground-floor shops line both sides. Green leafy trees and street lamps stand along the wet sidewalks, '
     + 'parked cars line the kerb, and oncoming cars with headlights on pass on the left. The light is flat and cool. ' + END,
-  Night: 'Night-time, long after sunset. Smooth forward tracking shot through a dark modern city at night, filmed above the road at eye level. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
   Snow: 'Heavy winter snow. Smooth forward tracking shot through a snow-covered modern city, filmed above the road at eye level. '
     + 'The camera glides along a wide street covered in packed snow with dark tyre tracks. Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. '
     + 'Snow-covered evergreen trees and street lamps stand along white snowy sidewalks, parked cars with snow on their roofs line the kerb, and oncoming cars pass on the left. '

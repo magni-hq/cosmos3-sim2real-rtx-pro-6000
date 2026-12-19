@@ -2,12 +2,11 @@
 
 Drive through a plain 3D city and see it as photoreal video, generated live at
 **40 fps**, 960x544, on a single RTX PRO 6000. Pick
-afternoon, rain, night or snow.
+afternoon, rain or snow.
 
-![The simulator next to the same moment generated as afternoon, night, rain and snow](docs/demo.jpg)
+![Afternoon, rain and snow, three frames each, 0.3 s apart](docs/demo.jpg)
 
-*Top left: the simulator. The rest: the same moment, generated live as afternoon,
-night, rain and snow.*
+*Generated live, 35 s into a drive: afternoon, rain and snow, frames 0.3 s apart.*
 
 The simulator controls the layout and motion; the model,
 [NVIDIA Cosmos 3 Nano Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
