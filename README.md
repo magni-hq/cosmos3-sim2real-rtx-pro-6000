@@ -9,6 +9,10 @@ afternoon, rain, night or snow.
 *Top left: the simulator. The rest: the same moment, generated live as afternoon,
 night, rain and snow.*
 
+![The warehouse on a day shift, at sunset, and frozen as a cold store](docs/warehouse.jpg)
+
+*The warehouse scene, generated live: day shift, sunset and cold store.*
+
 The simulator controls the layout and motion; the model,
 [NVIDIA Cosmos 3 Nano Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
 generates how it looks. We run NVIDIA's weights without retraining.
@@ -27,8 +31,7 @@ Live, with frames streaming in and out:
 | | Speed | Delay |
 | --- | --- | --- |
 | Driving, 960x544, on the server | **40 fps** for 40 s without a stall | 206 ms |
-| City demo in a browser, over the internet | **40 fps** | about 255 ms, with occasional jumps |
-| Warehouse demo in a browser, over the internet | **40 fps** | about 270 ms, with jumps up to 508 ms |
+| City and warehouse demos in a browser, over the internet | **40 fps** | about 250 ms; 1% of frames or fewer over 400 ms |
 | Robot arm, 640x640, on the server | **40 fps** | 196 ms |
 
 **Quality:** our version uses 2 denoising steps instead of 4 and remembers less than

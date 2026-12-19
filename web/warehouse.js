@@ -14,24 +14,30 @@ const LEVELS = [0.12, 1.95, 3.7, 5.45];
 const CEILING = 9;
 const VARIANTS = 7;    // rack geometries are built once and shared, so driving never hitches
 
-// [segmentation, sim view] colour per class.
-const CLASSES = {
-  floor: ['#85888a', '#6c7077'], line: ['#e3b71f', '#d9dce1'], upright: ['#2a4f8f', '#6d7178'], beam: ['#d9661f', '#8b9098'],
-  boxA: ['#b18b5d', '#a7abb3'], boxB: ['#9a744a', '#989da6'], boxC: ['#c6a377', '#b4b8bf'], wrap: ['#cdd5da', '#c3c7ce'],
-  pallet: ['#a37d4c', '#7f848c'], truck: ['#e2ae12', '#c3c7ce'], dark: ['#2b2d30', '#4a4e55'], robot: ['#e8eaec', '#d3d6db'],
-  belt: ['#3c4146', '#565b63'], ceiling: ['#aeb4b8', '#9ba0a8'], truss: ['#d5d9dc', '#b4b8bf'], light: ['#ffffff', '#eef1f5'],
+// Sim view colour per class, baked into the vertices: one mesh per rack and one
+// material keep this scene cheap enough to draw twice per frame.
+const COLOURS = {
+  floor: '#6c7077', line: '#d9dce1', upright: '#6d7178', beam: '#8b9098', boxA: '#a7abb3', boxB: '#989da6', boxC: '#b4b8bf', wrap: '#c3c7ce',
+  pallet: '#7f848c', truck: '#c3c7ce', dark: '#4a4e55', robot: '#d3d6db', belt: '#565b63', ceiling: '#9ba0a8', truss: '#b4b8bf', light: '#eef1f5',
 };
-export const PALETTES = {};  // the looks come from the prompt alone
+export const PALETTES = {};
 
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
-const merged = (parts) => Object.fromEntries(Object.entries(parts).filter(([, l]) => l.length).map(([c, l]) => [c, mergeGeometries(l.map(flat))]));
+function tint(geometry, cls) {
+  const g = flat(geometry), { r, g: green, b } = new THREE.Color(COLOURS[cls]), n = g.attributes.position.count, colour = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) colour.set([r, green, b], 3 * i);
+  g.deleteAttribute('uv');
+  return g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+}
+const merged = (parts) => mergeGeometries(Object.entries(parts).flatMap(([cls, list]) => list.map((g) => tint(g, cls))));
 
-function load(parts, x, y, z, r) {
+function load(parts, x, y, z, r, far = false) {
   parts.pallet.push(box(1, 0.13, 1.15, x, y, z));
   const cls = ['boxA', 'boxB', 'boxC'][Math.floor(r(1) * 3)], h = 0.7 + 0.75 * r(2);
   y += 0.13;
-  if (r(3) < 0.22) parts.wrap.push(box(0.96, h, 1.08, x, y, z));
+  if (far) parts[r(3) < 0.22 ? 'wrap' : cls].push(box(0.97, h, 1.09, x, y, z));
+  else if (r(3) < 0.22) parts.wrap.push(box(0.96, h, 1.08, x, y, z));
   else if (r(3) < 0.45) parts[cls].push(box(0.98, h, 1.1, x, y, z));
   else {
     const rows = 2 + Math.floor(r(4) * 2), step = h / rows;
@@ -43,8 +49,9 @@ function load(parts, x, y, z, r) {
 }
 
 // One double rack along z, centred on the origin. With `station`, its last bays (+z end) stay free.
-function rackGeometry(v, station) {
-  const parts = Object.fromEntries(Object.keys(CLASSES).map((c) => [c, []]));
+// `far` draws each load as one box, for racks too distant to show the gaps.
+function rackGeometry(v, station, far) {
+  const parts = Object.fromEntries(Object.keys(COLOURS).map((c) => [c, []]));
   const bays = station ? BAYS - 3 : BAYS, z0 = -RUN / 2;
   for (let b = 0; b <= bays; b++) for (const x of [-1.15, -0.1, 0.1, 1.15]) {
     parts.upright.push(box(0.09, 7.1, 0.1, x, 0, z0 + b * BAY));
@@ -56,7 +63,7 @@ function rackGeometry(v, station) {
       if (l) for (const x of [-1.15, -0.1, 0.1, 1.15]) parts.beam.push(box(0.06, 0.13, BAY - 0.1, x, y - 0.13, zc));
       for (const x of [-0.62, 0.62]) for (const s of [-0.63, 0.63]) {
         const r = (k) => hash(v, b * 8 + l, (x > 0 ? 2 : 0) + (s > 0 ? 1 : 0), k);
-        if (r(0) < 0.86) load(parts, x, y, zc + s, r);
+        if (r(0) < 0.86) load(parts, x, y, zc + s, r, far);
       }
     });
   }
@@ -91,10 +98,8 @@ export class Warehouse {
     const sun = new THREE.DirectionalLight(0xffffff, 1.3);
     sun.position.set(20, 60, 35);
     this.scene.add(sun);
-    this.mat = {};
-    for (const [name, [seg, sim]] of Object.entries(CLASSES))
-      this.mat[name] = { seg: new THREE.MeshBasicMaterial({ color: seg }), sim: new THREE.MeshLambertMaterial({ color: sim }) };
-    this.racks = Array.from({ length: VARIANTS }, (_, v) => [rackGeometry(v, false), rackGeometry(v, true)]);
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.racks = Array.from({ length: VARIANTS }, (_, v) => [false, true].map((station) => [false, true].map((far) => rackGeometry(v, station, far))));
     const lines = [], lights = [], trusses = [];
     for (const x of [-1.75, 1.75]) lines.push(box(0.1, 0.012, RUN, x, 0, CELL / 2));
     lines.push(box(AISLE - 3.5, 0.012, 0.1, AISLE / 2, 0, 3.4), box(AISLE - 3.5, 0.012, 0.1, AISLE / 2, 0, CELL - 3.4));
@@ -105,49 +110,41 @@ export class Warehouse {
     this.truck = forkliftGeometry();
     this.cells = new Map();
     this.arms = [];
-    this.trucks = Array.from({ length: 5 }, () => { const g = this.group(this.truck); this.scene.add(g); return g; });
-    this.lead = this.group(this.truck);  // drives ahead of the camera on the scripted route
+    this.trucks = Array.from({ length: 5 }, () => { const m = this.mesh(this.truck); this.scene.add(m); return m; });
+    this.lead = this.mesh(this.truck);  // drives ahead of the camera on the scripted route
     this.scene.add(this.lead);
-    this.ground = this.mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), 'floor');
-    this.roof = this.mesh(new THREE.PlaneGeometry(400, 400).rotateX(Math.PI / 2).translate(0, CEILING, 0), 'ceiling');
+    this.ground = this.mesh(tint(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), 'floor'));
+    this.roof = this.mesh(tint(new THREE.PlaneGeometry(400, 400).rotateX(Math.PI / 2).translate(0, CEILING, 0), 'ceiling'));
     this.scene.add(this.ground, this.roof);
-    this.background = { sim: new THREE.Color('#9ba0a8'), seg: new THREE.Color('#aeb4b8'), depth: new THREE.Color('#000000') };
+    this.background = { sim: new THREE.Color('#9ba0a8'), depth: new THREE.Color('#000000') };
   }
 
-  setPalette(colours = {}) {
-    for (const [name, [seg]] of Object.entries(CLASSES)) this.mat[name].seg.color.set(colours[name] ?? seg);
-    this.background.seg.set(colours.ceiling ?? CLASSES.ceiling[0]);
-  }
+  setPalette() {}  // the looks come from the prompt alone
 
-  mesh(geometry, cls) {
-    const m = new THREE.Mesh(geometry, this.mat[cls].sim);
-    m.userData.cls = cls;
-    return m;
-  }
-
-  group(geometries) {
-    const g = new THREE.Group();
-    for (const [cls, geo] of Object.entries(geometries)) g.add(this.mesh(geo, cls));
-    return g;
-  }
+  mesh(geometry) { return new THREE.Mesh(geometry, this.material); }
 
   arm(seed) { // base, shoulder and elbow joints, gripper with a box
-    const part = (g, cls, parent) => { const m = this.mesh(g, cls); parent.add(m); return m; };
-    this.armGeo ??= { base: cylinder(0.24, 0.35), upper: cylinder(0.13, 1.05), fore: cylinder(0.1, 0.95), joint: new THREE.SphereGeometry(0.19, 14, 10), hand: box(0.34, 0.08, 0.34, 0, 0.95), held: box(0.42, 0.34, 0.42, 0, 1.03) };
+    const joint = () => new THREE.SphereGeometry(0.19, 10, 8);
+    this.armGeo ??= {
+      base: merged({ robot: [cylinder(0.24, 0.35)] }),
+      upper: merged({ robot: [cylinder(0.13, 1.05)], dark: [joint()] }),
+      fore: merged({ robot: [cylinder(0.1, 0.95)], dark: [joint(), box(0.34, 0.08, 0.34, 0, 0.95)], boxA: [box(0.42, 0.34, 0.42, 0, 1.03)] }),
+    };
     const root = new THREE.Group(), shoulder = new THREE.Group(), elbow = new THREE.Group();
     root.scale.setScalar(1.45);
     root.position.y = 0.45; shoulder.position.y = 0.4; elbow.position.y = 1.05;
-    part(this.armGeo.base, 'robot', root); part(this.armGeo.joint, 'dark', shoulder); part(this.armGeo.upper, 'robot', shoulder);
-    part(this.armGeo.joint, 'dark', elbow); part(this.armGeo.fore, 'robot', elbow); part(this.armGeo.hand, 'dark', elbow); part(this.armGeo.held, 'boxA', elbow);
+    root.add(this.mesh(this.armGeo.base)); shoulder.add(this.mesh(this.armGeo.upper)); elbow.add(this.mesh(this.armGeo.fore));
     shoulder.add(elbow); root.add(shoulder);
     root.userData = { shoulder, elbow, phase: 6.28 * seed };
     return root;
   }
 
   buildCell(i, j) { // the aisle at x = i * AISLE and the rack to its right
-    const g = this.group(this.fixed), r = hash(i, j, 7), station = hash(i, j, 8) < 0.55;
+    const g = new THREE.Group(), r = hash(i, j, 7), station = hash(i, j, 8) < 0.55;
     g.position.set(i * AISLE, 0, j * CELL);
-    const rack = this.group(this.racks[Math.floor(r * VARIANTS)][station ? 1 : 0]);
+    g.add(this.mesh(this.fixed));
+    const detail = this.racks[Math.floor(r * VARIANTS)][station ? 1 : 0], rack = this.mesh(detail[1]);
+    Object.assign(g.userData, { rack, detail });
     rack.position.set(AISLE / 2, 0, CELL / 2);
     if (hash(i, j, 9) < 0.5) rack.rotation.y = Math.PI;
     if (station) {
@@ -162,12 +159,16 @@ export class Warehouse {
 
   update(pose, time) {
     const { x, z, yaw } = pose, ci = Math.round(x / AISLE), cj = Math.floor(z / CELL), keep = new Set();
-    for (let i = ci - 7; i <= ci + 6; i++) for (let j = cj - 3; j <= cj + 2; j++) {
+    for (let i = ci - 6; i <= ci + 5; i++) for (let j = cj - 3; j <= cj + 2; j++) {
       const key = `${i},${j}`;
       keep.add(key);
       if (!this.cells.has(key)) { const c = this.buildCell(i, j); this.cells.set(key, c); this.scene.add(c); }
     }
     for (const [key, c] of this.cells) if (!keep.has(key)) { this.scene.remove(c); this.cells.delete(key); }
+    for (const { position, userData: { rack, detail } } of this.cells.values()) {
+      const near = Math.abs(position.x + AISLE / 2 - x) < 2 * AISLE && Math.abs(position.z + CELL / 2 - z) < 1.3 * CELL;
+      rack.geometry = detail[near ? 0 : 1];
+    }
     for (const c of this.cells.values()) if (c.userData.arm) {
       const a = c.userData.arm, { shoulder, elbow, phase } = a.userData, s = 0.9 * time + phase;
       a.rotation.y = 1.5 * Math.sin(s);
@@ -194,7 +195,6 @@ export class Warehouse {
   render(kind) {
     this.scene.background = this.background[kind];
     this.scene.overrideMaterial = kind === 'depth' ? depthMaterial : null;
-    if (kind !== 'depth') this.scene.traverse((m) => { if (m.userData.cls) m.material = this.mat[m.userData.cls][kind]; });
     if (kind === 'depth') depthMaterial.uniforms.near.value = 1.6;
     this.renderer.render(this.scene, this.camera);
   }
