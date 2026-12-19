@@ -55,4 +55,6 @@ It prints a private link. Drive with W A S D or the arrow keys, and pick afterno
 
 ## License
 
-The model weights are under OpenMDW-1.1, which allows commercial use. Not affiliated with NVIDIA.
+Our code is under [Apache-2.0](LICENSE). The bundled TAEHV code is MIT
+([license](modal_app/patches/TAEHV_LICENSE)), and the model weights are under OpenMDW-1.1, which allows commercial use.
+Not affiliated with NVIDIA.
