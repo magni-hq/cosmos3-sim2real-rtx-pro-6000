@@ -18,6 +18,7 @@
   button { font: inherit; color: inherit; background: #171a1f; border: 1px solid var(--line); border-radius: 6px; padding: 7px 13px; cursor: pointer; }
   button:hover { border-color: #4a515c; }
   button[aria-pressed="true"] { background: #e8eaed; color: #0c0e11; border-color: #e8eaed; }
+  .group { padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--line); }
   .stats { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
   .stats b { color: #e8eaed; font-weight: 600; }
   .help { color: var(--dim); font-size: 13px; }
@@ -32,11 +33,12 @@
   <figure><canvas id="real" width="832" height="480"></canvas><figcaption>Generated live</figcaption><div id="msg" role="status">Starting…</div></figure>
 </div>
 <div class="bar">
-  <div class="bar" id="looks" role="group" aria-label="Look"></div>
+  <div class="bar group" id="scenes" role="group" aria-label="Scene"></div>
+  <div class="bar group" id="looks" role="group" aria-label="Look"></div>
   <button id="auto" aria-pressed="true">Autopilot</button>
   <div class="stats"><b id="fps">–</b> fps &nbsp; <b id="lat">–</b> ms delay &nbsp; <b id="kmh">0</b> km/h</div>
 </div>
-<div class="help">Drive with W A S D or the arrow keys. Changing the look restarts the scene.</div>
+<div class="help">Drive with W A S D or the arrow keys. Changing the scene or look starts a new drive.</div>
 <script type="module" src="./demo.js"></script>
 </body>
 </html>

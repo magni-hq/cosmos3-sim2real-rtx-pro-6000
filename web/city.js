@@ -25,7 +25,7 @@ export const PALETTES = {
   Snow: { sky: '#dde2e8', road: '#a3a7ab', walk: '#f3f6f9', building: '#836a5b', tree: '#5f6b58', car: '#dde1e6' },
 };
 
-function hash(...v) {
+export function hash(...v) {
   let h = 2166136261;
   for (const x of v) { h ^= (x | 0) + 0x9e3779b9; h = Math.imul(h ^ (h >>> 15), 16777619); }
   h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
@@ -61,7 +61,7 @@ function lampGeometry() {
   ]);
 }
 
-const depthMaterial = new THREE.ShaderMaterial({
+export const depthMaterial = new THREE.ShaderMaterial({
   // Inverse depth, near = white, sky = black, like the model's sample controls.
   uniforms: { near: { value: 4.0 } },
   vertexShader: 'varying float z; void main(){ vec4 p = modelViewMatrix * vec4(position,1.); z = -p.z; gl_Position = projectionMatrix * p; }',
@@ -189,6 +189,7 @@ export class City {
     this.scene.background = this.background[kind];
     this.scene.overrideMaterial = kind === 'depth' ? depthMaterial : null;
     if (kind !== 'depth') this.scene.traverse((m) => { if (m.userData.cls) m.material = this.mat[m.userData.cls][kind]; });
+    if (kind === 'depth') depthMaterial.uniforms.near.value = 4;
     this.renderer.render(this.scene, this.camera);
   }
 }
