@@ -1,8 +1,7 @@
 // Browser side of the live demo: run the sim, stream control frames to the
 // model at a fixed rate, and play back what it returns. Frame i out matches frame i in.
 import * as THREE from 'three';
-import * as cityScene from './city.js';
-import * as warehouseScene from './warehouse.js';
+import { City, Car, PALETTES, scriptedPose } from './city.js';
 
 const { W, H, FPS } = window.LIVE;  // frame size and control rate, from modal_app/demo.py
 // When the browser or the connection stalls, pause the sim instead of sending a
@@ -13,7 +12,7 @@ const STREET = 'The camera glides along a wide asphalt street with white lane ma
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
   + 'stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. ';
 const END = 'Photorealistic, sharp detail, natural colours, realistic materials, stable camera.';
-const CITY = {
+const LOOKS = {
   Afternoon: 'Smooth forward tracking shot through a modern city on a clear late afternoon, filmed above the road at eye level. ' + STREET + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
   Rain: 'Heavy rain. Smooth forward tracking shot through a modern city in a downpour under dark grey clouds, filmed above the road at eye level. '
     + 'The camera glides along a wide, soaking wet asphalt street with white lane markings that mirrors headlights, buildings and shop signs, with puddles along the kerb. '
@@ -26,23 +25,6 @@ const CITY = {
     + 'Snowflakes fall, and the sky is overcast and white. ' + END,
 };
 // Depth says nothing about a flat floor, so the prompt must not mention lines or machines there: the model would draw them.
-const RACKS = 'Tall pallet racks with steel uprights and beams rise on both sides, stacked with cardboard boxes on wooden pallets. '
-  + 'A yellow forklift carrying boxes drives ahead in the aisle, and white industrial robot arms stand at the ends of some racks. ';
-const WAREHOUSE_END = 'Photorealistic, sharp detail, realistic materials, stable camera.';
-const WAREHOUSE = {
-  'Day shift': 'Smooth forward tracking shot through a large modern distribution warehouse, filmed at eye level. The camera glides down a long aisle over a clean, empty, plain grey polished concrete floor. '
-    + RACKS + 'Rows of bright LED lights hang from the white steel roof trusses and reflect softly on the floor. ' + WAREHOUSE_END,
-  Sunset: 'An old warehouse at sunset. The lamps are off, and warm golden sunlight streams in low through windows at the far end, casting long shadows and lighting dust in the air above a bare worn concrete floor. ' + RACKS + WAREHOUSE_END,
-  'Emergency lights': 'Night in a dark warehouse lit only by dim red emergency lights. Deep red glow on the racks and the bare concrete floor, black shadows, no white light. ' + RACKS + 'Moody, low-key, cinematic. ' + WAREHOUSE_END,
-  'Cold store': 'An industrial deep-freeze warehouse at minus thirty degrees. Thick white frost and snow-like ice coat every rack, beam, pallet and box, icicles hang from the beams, and the bare floor is white with frost. Dense pale blue freezing fog fills the aisle. '
-    + RACKS + 'Cold blue-white light. ' + WAREHOUSE_END,
-};
-// Each scene is a simulator, the view of it the model gets, its scripted drive, a vehicle for manual driving, and its looks.
-const SCENES = {
-  City: { Sim: cityScene.City, Vehicle: cityScene.Car, looks: CITY, control: 'seg', start: 10, ...cityScene },
-  Warehouse: { Sim: warehouseScene.Warehouse, Vehicle: warehouseScene.Truck, looks: WAREHOUSE, control: 'depth', start: 2.6, ...warehouseScene },
-};
-
 const $ = (id) => document.getElementById(id);
 for (const id of ['sim', 'real']) Object.assign($(id), { width: W, height: H });
 $('sim').parentElement.parentElement.style.setProperty('--ratio', `${W} / ${H}`);
@@ -54,8 +36,8 @@ renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
 const keys = new Set();
 const DRIVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowLeft: 1, ArrowDown: 1, ArrowRight: 1 };
-let scene = SCENES.City, look = 'Afternoon', session = null, autopilot = true;
-const simOf = (sc) => (sc.sim ??= new sc.Sim(renderer, W, H));
+const city = new City(renderer, W, H);
+let look = 'Afternoon', session = null, autopilot = true;
 
 addEventListener('keydown', (e) => {
   if (!DRIVE[e.code]) return;
@@ -69,39 +51,30 @@ addEventListener('blur', () => keys.clear());
 function setAuto(on) {
   autopilot = on;
   $('auto').setAttribute('aria-pressed', on);
-  if (!on && session) { session.car.pose = { ...session.pose }; session.car.speed = scene.start; }
+  if (!on && session) { session.car.pose = { ...session.pose }; session.car.speed = 10; }
 }
 $('auto').onclick = () => { if (autopilot) setAuto(false); else { setAuto(true); start(); } };
 
-function button(parent, text, onclick) {
+for (const name of Object.keys(LOOKS)) {
   const b = document.createElement('button');
-  b.textContent = text;
-  b.onclick = onclick;
-  parent.append(b);
+  b.textContent = name;
+  b.onclick = () => { look = name; start(); };
+  $('looks').append(b);
 }
-function showLooks() {
-  $('looks').replaceChildren();
-  for (const name of Object.keys(scene.looks)) button($('looks'), name, () => { look = name; start(); });
-}
-for (const [name, sc] of Object.entries(SCENES))
-  button($('scenes'), name, () => { scene = sc; look = Object.keys(sc.looks)[0]; showLooks(); start(); });
-showLooks();
 
 function message(text) { $('msg').textContent = text; $('msg').hidden = !text; }
 
 function start() {
   session?.close();
   for (const b of $('looks').children) b.setAttribute('aria-pressed', b.textContent === look);
-  for (const b of $('scenes').children) b.setAttribute('aria-pressed', SCENES[b.textContent] === scene);
-  simOf(scene).setPalette(scene.PALETTES[look]);
-  session = new Session(scene, scene.looks[look]);
+  city.setPalette(PALETTES[look]);
+  session = new Session(LOOKS[look]);
 }
 
 class Session {
-  constructor(scene, prompt) {
-    this.scene = scene;
-    this.car = new scene.Vehicle();
-    this.pose = scene.scriptedPose(0);
+  constructor(prompt) {
+    this.car = new Car();
+    this.pose = scriptedPose(0);
     this.frame = 0; this.got = 0; this.sentAt = []; this.queue = []; this.arrivals = []; this.lags = [];
     this.trace = [];  // per frame: [arrival (ms), total delay, part of it spent on the server]
     this.live = false; this.closed = false;
@@ -126,7 +99,7 @@ class Session {
     url.search = location.search;
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
-    this.ws.onopen = () => this.ws.send(JSON.stringify({ prompt, control: scene.control }));
+    this.ws.onopen = () => this.ws.send(JSON.stringify({ prompt }));
     this.ws.onmessage = (e) => (typeof e.data === 'string' ? this.status(JSON.parse(e.data)) : this.receive(e.data));
     this.ws.onclose = () => { if (!this.closed) { this.close(); message('The stream ended. Pick a look to start again.'); } };
   }
@@ -143,11 +116,10 @@ class Session {
 
   draw() {
     const t = this.frame / FPS;
-    const sim = simOf(this.scene);
-    sim.update(this.pose, t);
-    sim.render(this.scene.control);
+    city.update(this.pose, t);
+    city.render('seg');
     ctlCtx.drawImage(renderer.domElement, 0, 0);
-    sim.render('sim');
+    city.render('sim');
     simCtx.drawImage(renderer.domElement, 0, 0);
   }
 
@@ -155,7 +127,7 @@ class Session {
     const dt = 1 / FPS;
     if (autopilot) {
       const before = this.pose;
-      this.pose = this.scene.scriptedPose(this.frame / FPS);
+      this.pose = scriptedPose(this.frame / FPS);
       this.kmh = 3.6 * Math.hypot(this.pose.x - before.x, this.pose.z - before.z) / dt;
     } else {
       const on = (...c) => c.some((k) => keys.has(k));
@@ -219,4 +191,4 @@ requestAnimationFrame(loop);
 const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 8)'])));
 clock.onmessage = () => session?.pump(performance.now());
 start();
-window.demo = { SCENES, get session() { return session; } };
+window.demo = { LOOKS, PALETTES, get session() { return session; } };

@@ -1,17 +1,13 @@
 # Live sim-to-real on one GPU
 
-Drive through a plain 3D city or warehouse and see it as photoreal video, generated live at
-**40 fps**, 960x544, on a single RTX PRO 6000. In the city, pick
+Drive through a plain 3D city and see it as photoreal video, generated live at
+**40 fps**, 960x544, on a single RTX PRO 6000. Pick
 afternoon, rain, night or snow.
 
 ![The simulator next to the same moment generated as afternoon, night, rain and snow](docs/demo.jpg)
 
 *Top left: the simulator. The rest: the same moment, generated live as afternoon,
 night, rain and snow.*
-
-![The warehouse on a day shift, at sunset, and frozen as a cold store](docs/warehouse.jpg)
-
-*The warehouse scene, generated live: day shift, sunset and cold store.*
 
 The simulator controls the layout and motion; the model,
 [NVIDIA Cosmos 3 Nano Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
@@ -31,14 +27,14 @@ Live, with frames streaming in and out:
 | | Speed | Delay |
 | --- | --- | --- |
 | Driving, 960x544, on the server | **40 fps** for 40 s without a stall | 206 ms |
-| City and warehouse demos in a browser, over the internet | **40 fps** | about 250 ms; 1% of frames or fewer over 400 ms |
+| Driving demo in a browser, over the internet | **40 fps** | about 250 ms; 1% of frames or fewer over 400 ms |
 | Robot arm, 640x640, on the server | **40 fps** | 196 ms |
 
 **Quality:** our version uses 2 denoising steps instead of 4 and remembers less than
 a second of video plus the opening frames. Over a 40 s drive it looks as good as 4
 steps by eye, and colours stay stable. Close buildings sometimes show faint streaks,
-with 4 steps too. In the warehouse the model
-sometimes invents markings on the bare floor. Judged by eye on a few clips.
+with 4 steps too. The model also invents
+details the simulator does not have. Judged by eye on a few clips.
 
 ## Run the demo
 

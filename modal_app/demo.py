@@ -1,4 +1,4 @@
-"""Live browser demo: drive a simple city or warehouse, see it photoreal at 40 fps.
+"""Live browser demo: drive a simple city, see it photoreal at 40 fps.
 
     cd modal_app && modal run demo.py
 
@@ -26,7 +26,6 @@ from cosmos_bench import HF, MODELS, VOL, _bucket, _resolve_variant, _snapshot, 
 VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+f4d+t2a+w8+s4+pc1")
 # The case must exist as a control clip for the warmup (drive_clip.py --size --name).
 CASE, SIZE = os.environ.get("COSMOS_DEMO_CASE", "drive544:960x544").split(":")
-DEPTH_CASE = "ware"  # the same, rendered with --scene warehouse --kinds depth
 W, H = map(int, SIZE.split("x"))
 MAX_SECONDS = 180
 FPS = int(os.environ.get("COSMOS_DEMO_FPS", "40"))
@@ -47,9 +46,7 @@ class Demo:
     def start(self):
         self.cfg = MODELS["transfer"]
         snap = _snapshot(self.cfg["repo"])
-        # Live sessions replace the clip, but the request must name one of the right kind.
-        kinds = {"seg": (CASE, "segmentation", SIZE), "depth": (DEPTH_CASE, "depth", SIZE)}
-        self.reqs = {key: _transfer_requests(snap, [case])[0] for key, case in kinds.items()}
+        self.req = _transfer_requests(snap, [(CASE, "segmentation", SIZE)])[0]
         stage, mc, self.extra, env = _resolve_variant(VARIANT)
         _write_deploy(Path("/tmp/deploy.yaml"), stage, mc)
         self.proc = subprocess.Popen(
@@ -59,8 +56,7 @@ class Demo:
         )
         _wait_ready(self.proc, 8000)
         for i in range(2):  # compile before anyone connects
-            key = ("seg", "depth")[i]
-            r = self.generate(self.reqs[key]["prompt"], key, 121, f"warm{i}")
+            r = self.generate(self.req["prompt"], 121, f"warm{i}")
             if not r.ok:
                 raise RuntimeError(r.text[:500])
         self.busy = asyncio.Lock()
@@ -69,10 +65,10 @@ class Demo:
     def stop(self):
         self.proc.terminate()
 
-    def generate(self, prompt: str, control: str, frames: int, session: str):
+    def generate(self, prompt: str, frames: int, session: str):
         import requests
 
-        extra = dict({"resolution": _bucket(SIZE), control: {"control_path": self.reqs[control]["control"]}}, **self.extra,
+        extra = dict({"resolution": _bucket(SIZE), "seg": {"control_path": self.req["control"]}}, **self.extra,
                      session_id=session, reset=True, close_session=True)
         form = {"model": self.cfg["repo"], "prompt": prompt, "size": SIZE, "num_frames": str(frames),
                 "fps": "30", "seed": "2025", "extra_params": json.dumps(extra)}
@@ -97,7 +93,7 @@ class Demo:
 
         @api.get("/{name}.js")
         def script(name: str):
-            if name not in ("demo", "city", "warehouse"):
+            if name not in ("demo", "city"):
                 raise HTTPException(404)
             return FileResponse(f"/web/{name}.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
@@ -109,21 +105,18 @@ class Demo:
             await sock.accept()
             try:
                 hello = json.loads(await sock.receive_text())
-                prompt, control = str(hello["prompt"])[:1500], hello.get("control")
-                if control not in self.reqs:
-                    await sock.close(1008)
-                    return
+                prompt = str(hello["prompt"])[:1500]
                 if self.busy.locked():
                     await sock.send_json({"type": "wait", "text": "Finishing the previous session…"})
                 async with self.busy:
-                    await self.relay(sock, prompt, control)
+                    await self.relay(sock, prompt)
                     self.last_seen = time.time()
             except WebSocketDisconnect:
                 pass
 
         return api
 
-    async def relay(self, ws, prompt: str, control: str):
+    async def relay(self, ws, prompt: str):
         """Frames in and out of the model for one visitor. Ends when they leave."""
         from fractions import Fraction
 
@@ -136,7 +129,7 @@ class Demo:
         srv = socket.create_server(("127.0.0.1", LIVE_PORT))
         srv.setblocking(False)
         total = MAX_SECONDS * FPS // 4 * 4 + 1
-        request = threading.Thread(target=self._quiet_generate, args=(prompt, control, total), daemon=True)
+        request = threading.Thread(target=self._quiet_generate, args=(prompt, total), daemon=True)
         request.start()
         try:
             conn, _ = await asyncio.wait_for(loop.sock_accept(srv), 60)
@@ -216,8 +209,8 @@ class Demo:
             await asyncio.to_thread(request.join, 60)
             print(f"session closed, model free after {time.time() - started:.1f}s", flush=True)
 
-    def _quiet_generate(self, prompt: str, control: str, frames: int):
-        r = self.generate(prompt, control, frames, f"live-{time.time():.0f}")
+    def _quiet_generate(self, prompt: str, frames: int):
+        r = self.generate(prompt, frames, f"live-{time.time():.0f}")
         print("live request ended:", r.status_code, r.text[:200] if not r.ok else "", flush=True)
 
 

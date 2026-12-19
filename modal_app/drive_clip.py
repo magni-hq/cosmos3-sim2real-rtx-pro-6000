@@ -1,6 +1,6 @@
 """Render the scripted drive through web/city.js into control clips on the volume.
 
-    modal run modal_app/drive_clip.py [--frames 241] [--size 1280x720 --name drive720 --kinds segmentation --fps 40] [--scene warehouse]
+    modal run modal_app/drive_clip.py [--frames 241] [--size 1280x720 --name drive720 --kinds segmentation --fps 40]
 
 Writes controls/drive/drive_{depth,segmentation,sim}.mp4 and prompt.txt, which
 cosmos_bench.py accepts as `--case drive:depth:832x480`. CPU only.
@@ -18,8 +18,7 @@ image = (
 )
 app = modal.App("cosmos3-drive-clip")
 VOL = modal.Volume.from_name("cosmos3-hf-cache")
-PROMPTS = {}
-PROMPTS["city"] = (
+PROMPT = (
     "Smooth forward tracking shot through a modern city on a clear late afternoon, filmed above the road at eye level. The "
     "camera glides along a wide asphalt street with white lane markings. Tall brick, concrete and "
     "glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps stand "
@@ -28,17 +27,9 @@ PROMPTS["city"] = (
     "another street. Photorealistic, sharp detail, natural colours, realistic materials, stable camera."
 )
 
-PROMPTS["warehouse"] = (
-    "Smooth forward tracking shot through a large modern distribution warehouse, filmed at eye level. The camera glides down a "
-    "long aisle over a clean, empty, plain grey polished concrete floor. Tall pallet racks with blue steel uprights and orange "
-    "beams rise on both sides, stacked with plain brown cardboard boxes on wooden pallets and some shrink-wrapped pallets. Rows of "
-    "bright LED lights hang from the white steel roof trusses and reflect softly on the floor. Photorealistic, sharp detail, "
-    "natural colours, realistic materials, brown tape on the boxes, stable camera."
-)
-
 
 @app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=7200)
-def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int, scene: str) -> bytes:
+def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int) -> bytes:
     import base64
     import functools
     import http.server
@@ -66,7 +57,7 @@ def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int,
         page = browser.new_page(viewport={"width": w + 80, "height": h + 120})
         page.on("console", lambda m: print("page:", m.text))
         page.on("pageerror", lambda e: print("page error:", e))
-        page.goto("http://127.0.0.1:8123/capture.html?scene=" + scene + "&size=" + size)
+        page.goto("http://127.0.0.1:8123/capture.html?size=" + size)
         page.wait_for_function("window.ready === true", timeout=60000)
         for kind, label in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
             if label not in kinds.split(","):
@@ -93,6 +84,6 @@ def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int,
 
 
 @app.local_entrypoint()
-def main(frames: int = 241, size: str = "832x480", name: str = "drive", kinds: str = "depth,segmentation,sim", fps: int = 30, scene: str = "city", sheet: str = "drive_sheet.png"):
-    Path(sheet).write_bytes(render.remote(frames, PROMPTS[scene], size, name, kinds, fps, scene))
+def main(frames: int = 241, size: str = "832x480", name: str = "drive", kinds: str = "depth,segmentation,sim", fps: int = 30, sheet: str = "drive_sheet.png"):
+    Path(sheet).write_bytes(render.remote(frames, PROMPT, size, name, kinds, fps))
     print("wrote", sheet)

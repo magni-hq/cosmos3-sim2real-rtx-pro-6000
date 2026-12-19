@@ -2,16 +2,14 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import * as city from './city.js';
-import * as warehouse from './warehouse.js';
+import { City, PALETTES, scriptedPose } from './city.js';
 const query = new URLSearchParams(location.search);
-const { scriptedPose, PALETTES } = { city, warehouse }[query.get('scene') || 'city'];
 const [W, H] = (query.get('size') || '832x480').split('x').map(Number);
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.setSize(W, H, false);
 r.outputColorSpace = THREE.LinearSRGBColorSpace;
 document.body.append(r.domElement);
-const sim = query.get('scene') === 'warehouse' ? new warehouse.Warehouse(r, W, H) : new city.City(r, W, H);
+const sim = new City(r, W, H);
 sim.setPalette(PALETTES[query.get('look')]);
 window.frame = (i, kind) => { const t = i / 30; sim.update(scriptedPose(t), t); sim.render(kind); return r.domElement.toDataURL('image/png').slice(22); };
 window.ready = true;
