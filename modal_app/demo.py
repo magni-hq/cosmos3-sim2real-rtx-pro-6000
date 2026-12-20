@@ -23,7 +23,7 @@ import modal
 
 from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4")
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+t2a+w10+s4")
 KIND, W, H = "segmentation", 832, 480
 MAX_SECONDS = 180
 FPS = 40  # keep in step with web/demo.js
