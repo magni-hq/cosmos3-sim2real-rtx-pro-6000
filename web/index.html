@@ -10,7 +10,7 @@
   body { margin: 0; min-height: 100vh; background: #0c0e11; color: #e8eaed; font: 15px/1.45 system-ui, sans-serif; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 16px; }
   .views { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   figure { margin: 0; position: relative; background: #000; }
-  canvas { display: block; width: 100%; aspect-ratio: var(--ratio, 16 / 9); }
+  canvas { display: block; width: 100%; aspect-ratio: 832 / 480; }
   figcaption { position: absolute; left: 12px; top: 10px; padding: 3px 9px; border-radius: 5px; background: rgb(0 0 0 / .55); font-size: 13px; }
   #msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; background: rgb(0 0 0 / .6); }
   #msg[hidden] { display: none; }
@@ -26,7 +26,6 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
-<!--live-->
 <div class="views">
   <figure><canvas id="sim" width="832" height="480"></canvas><figcaption>Simulator</figcaption></figure>
   <figure><canvas id="real" width="832" height="480"></canvas><figcaption>Generated live</figcaption><div id="msg" role="status">Starting…</div></figure>
@@ -36,7 +35,7 @@
   <button id="auto" aria-pressed="true">Autopilot</button>
   <div class="stats"><b id="fps">–</b> fps &nbsp; <b id="lat">–</b> ms delay &nbsp; <b id="kmh">0</b> km/h</div>
 </div>
-<div class="help">Drive with W A S D or the arrow keys. Changing the look starts a new drive.</div>
+<div class="help">Drive with W A S D or the arrow keys. Changing the look restarts the scene.</div>
 <script type="module" src="./demo.js"></script>
 </body>
 </html>

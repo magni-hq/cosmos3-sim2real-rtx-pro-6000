@@ -21,14 +21,12 @@ from pathlib import Path
 
 import modal
 
-from cosmos_bench import HF, MODELS, VOL, _bucket, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
+from cosmos_bench import HF, MODELS, VOL, _resolve_variant, _snapshot, _transfer_requests, _wait_ready, _write_deploy, patched_image
 
-VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+one+f4d+t2a+w8+s4+pc1")
-# The case must exist as a control clip for the warmup (drive_clip.py --size --name).
-CASE, SIZE = os.environ.get("COSMOS_DEMO_CASE", "drive544:960x544").split(":")
-W, H = map(int, SIZE.split("x"))
+VARIANT = os.environ.get("COSMOS_DEMO_VARIANT", "fp8c_vae+taes+tenc+mc+fuse+tile+flash+split+t2a+w10+s4")
+KIND, W, H = "segmentation", 832, 480
 MAX_SECONDS = 180
-FPS = int(os.environ.get("COSMOS_DEMO_FPS", "40"))
+FPS = 40  # keep in step with web/demo.js
 LIVE_PORT = 9100
 IDLE_MINUTES = 10
 # Near the viewer: unpinned, a container once landed in Seoul and added 200 ms.
@@ -46,7 +44,7 @@ class Demo:
     def start(self):
         self.cfg = MODELS["transfer"]
         snap = _snapshot(self.cfg["repo"])
-        self.req = _transfer_requests(snap, [(CASE, "segmentation", SIZE)])[0]
+        self.req = _transfer_requests(snap, [("drive", KIND, f"{W}x{H}")])[0]
         stage, mc, self.extra, env = _resolve_variant(VARIANT)
         _write_deploy(Path("/tmp/deploy.yaml"), stage, mc)
         self.proc = subprocess.Popen(
@@ -68,15 +66,15 @@ class Demo:
     def generate(self, prompt: str, frames: int, session: str):
         import requests
 
-        extra = dict({"resolution": _bucket(SIZE), "seg": {"control_path": self.req["control"]}}, **self.extra,
+        extra = dict({"resolution": "480", "seg": {"control_path": self.req["control"]}}, **self.extra,
                      session_id=session, reset=True, close_session=True)
-        form = {"model": self.cfg["repo"], "prompt": prompt, "size": SIZE, "num_frames": str(frames),
+        form = {"model": self.cfg["repo"], "prompt": prompt, "size": f"{W}x{H}", "num_frames": str(frames),
                 "fps": "30", "seed": "2025", "extra_params": json.dumps(extra)}
         return requests.post("http://127.0.0.1:8000/v1/videos/sync", data=form, timeout=7200)
 
     def web(self, key: str):
         from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-        from fastapi.responses import FileResponse, HTMLResponse
+        from fastapi.responses import FileResponse
 
         api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -87,9 +85,7 @@ class Demo:
         def index(request: Request):
             if not allowed(request.query_params):
                 raise HTTPException(403)
-            page = Path("/web/index.html").read_text(encoding="utf-8")
-            live = json.dumps({"W": W, "H": H, "FPS": FPS})
-            return HTMLResponse(page.replace("<!--live-->", f"<script>window.LIVE = {live}</script>"))
+            return FileResponse("/web/index.html")
 
         @api.get("/{name}.js")
         def script(name: str):
@@ -148,14 +144,10 @@ class Demo:
         def decode(data: bytes) -> list:
             return [f.to_ndarray(format="rgb24") for f in dec.decode(av.Packet(data))]
 
-        received = []  # arrival time of each control frame
-
         async def upstream():
             while True:
                 data = await ws.receive_bytes()
-                arrived = time.perf_counter()
                 for frame in await asyncio.to_thread(decode, data):
-                    received.append(arrived)
                     if frame.shape != (H, W, 3):
                         raise ValueError(f"expected {W}x{H} frames, got {frame.shape}")
                     await loop.sock_sendall(conn, memoryview(np.ascontiguousarray(frame)).cast("B"))
@@ -163,23 +155,20 @@ class Demo:
         enc = av.CodecContext.create("libx264", "w")
         enc.width, enc.height, enc.pix_fmt, enc.time_base = W, H, "yuv420p", Fraction(1, FPS)
         enc.framerate = Fraction(FPS, 1)
-        enc.bit_rate, enc.gop_size, enc.max_b_frames = 8_000_000, 60, 0
+        enc.bit_rate, enc.gop_size, enc.max_b_frames = 6_000_000, 60, 0
         enc.options = {"preset": "veryfast", "tune": "zerolatency", "profile": "baseline", "level": "3.1",
-                       "maxrate": "8M", "bufsize": "1M"}
+                       "maxrate": "6M", "bufsize": "1M"}
         count = 0
 
         def encode(rgb) -> bytes:
-            """One H.264 access unit per frame, after a key-frame flag byte and the
-            milliseconds this frame spent on the server (2 bytes)."""
+            """One H.264 access unit per frame, prefixed with a key-frame flag byte."""
             nonlocal count
             frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
-            index = frame.pts = count
-            count += 1
+            frame.pts, count = count, count + 1
             packets = enc.encode(frame)
             if len(packets) != 1:
                 raise RuntimeError(f"expected one packet per frame, got {len(packets)}")
-            spent = min(65535, round(1000 * (time.perf_counter() - received[index])))
-            return bytes([packets[0].is_keyframe]) + spent.to_bytes(2, "big") + bytes(packets[0])
+            return bytes([packets[0].is_keyframe]) + bytes(packets[0])
 
         async def downstream():
             while True:
@@ -218,7 +207,6 @@ class Demo:
     image=image, gpu="RTX-PRO-6000", volumes={HF: VOL}, secrets=[modal.Secret.from_name("huggingface")],
     timeout=4 * 3600, max_containers=1, cpu=16, memory=131072,
     region=REGION,
-    env={"COSMOS_DEMO_VARIANT": VARIANT, "COSMOS_DEMO_CASE": f"{CASE}:{SIZE}", "COSMOS_DEMO_FPS": str(FPS)},
 )
 def serve(key: str):
     import uvicorn
