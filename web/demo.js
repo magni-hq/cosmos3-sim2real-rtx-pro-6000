@@ -4,13 +4,18 @@ import * as THREE from 'three';
 import { City, Car, scriptedPose } from './city.js';
 
 const W = 832, H = 480, FPS = 40;  // control and playback rate; keep in step with modal_app/demo.py
-const MAX_AHEAD = 22;  // frames sent but not returned yet; the sim pauses beyond this
+// When the browser or the connection stalls, pause the sim instead of sending a
+// burst: the server drains a backlog only slowly, so the delay would stay high.
+const MAX_AHEAD = Math.round(0.4 * FPS);  // frames sent but not returned yet; normal is about 11 of 40
+const MAX_ENCODING = 3;  // frames waiting in the video encoder
 const STREET = 'The camera is mounted behind the windshield and moves smoothly forward along a wide asphalt street with white lane markings. '
   + 'Tall brick, concrete and glass buildings with rows of windows and ground-floor shops line both sides. Green leafy trees and street lamps '
   + 'stand along the sidewalks, parked cars line the kerb, and oncoming cars pass on the left. ';
 const END = 'Photorealistic, sharp detail, natural colours, realistic materials, stable camera.';
 const LOOKS = {
-  Afternoon: 'Dashcam video from a car driving through a modern city on a clear late afternoon. ' + STREET + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
+  Afternoon: 'Dashcam video from a car driving through a modern city on a clear late afternoon. '
+    + STREET.replace('behind the windshield', 'on the front bumper')  // or a see-through bonnet and wiper cover the road
+    + 'Warm low sunlight casts long shadows across the road and reflects off windows and car paint. ' + END,
   Rain: 'Dashcam video from a car driving through a modern city in heavy rain under dark grey clouds. ' + STREET + 'The wet asphalt mirrors headlights and shop signs, puddles line the kerb, and the light is flat and cool. ' + END,
   Night: 'Dashcam video from a car driving through a modern city at night. ' + STREET + 'Street lamps, lit windows, neon shop signs and headlights glow against a black sky and reflect off the dark road. ' + END,
   Snow: 'Dashcam video from a car driving through a modern city in winter. ' + STREET + 'Snow covers the sidewalks, parked cars and tree branches, the road is slushy with tyre tracks, and the sky is overcast and white. ' + END,
@@ -63,6 +68,7 @@ class Session {
   constructor(prompt) {
     this.car = new Car();
     this.pose = scriptedPose(0);
+    this.trace = [];  // per frame: [arrival (ms), delay]
     this.frame = 0; this.got = 0; this.sentAt = []; this.queue = []; this.arrivals = []; this.lags = [];
     this.live = false; this.closed = false;
     const failed = (e) => { if (!this.closed) { this.close(); message(`Video error: ${e.message}`); } };
@@ -135,6 +141,7 @@ class Session {
     this.arrivals.push(now);
     if (this.arrivals.length > 121) this.arrivals.shift();
     this.lags.push(now - this.sentAt[i]);
+    this.trace.push([now, now - this.sentAt[i]]);
     if (this.lags.length > 60) this.lags.shift();
     const key = new Uint8Array(data, 0, 1)[0];
     if (this.decoder.state === 'configured')
@@ -144,8 +151,8 @@ class Session {
   // Called on a timer, not on repaint: a slow display must not slow the model's input.
   pump(now) {
     if (!this.live) return;
-    for (let n = 0; n < 2 && now >= this.next && this.frame - this.got < MAX_AHEAD; n++) {
-      this.next = Math.max(this.next + 1000 / FPS, now - 4000 / FPS);
+    for (let n = 0; n < 2 && now >= this.next && this.frame - this.got < MAX_AHEAD && this.encoder.encodeQueueSize < MAX_ENCODING; n++) {
+      this.next = Math.max(this.next + 1000 / FPS, now - 2000 / FPS);
       this.step();
     }
   }
@@ -177,4 +184,4 @@ requestAnimationFrame(loop);
 const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 8)'])));
 clock.onmessage = () => session?.pump(performance.now());
 start();
-window.demo = { get session() { return session; } };
+window.demo = { city, get session() { return session; } };

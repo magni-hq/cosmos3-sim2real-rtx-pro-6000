@@ -92,7 +92,7 @@ def open_session(geometry, device, dtype):
         sock = socket.create_connection(("127.0.0.1", int(port)), timeout=2)
     except OSError:
         return None
-    sock.settimeout(60)
+    sock.settimeout(300)  # the demo sends nothing while the car stands still
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     _session = LiveSession(sock, geometry.height, geometry.width, device, dtype)
     return _session

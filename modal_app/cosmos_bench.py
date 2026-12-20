@@ -383,6 +383,8 @@ def _resolve_variant(name: str) -> tuple[dict, dict, dict, dict]:
             env["COSMOS_MERGE_COMMITS"] = "1"
         elif m[:2] == "pc" and m[2:].isdigit():  # needs +mc: keep the controls of only the first N pinned frames
             env["COSMOS_PIN_CONTROLS"] = m[2:]
+        elif m[:2] == "pg" and m[2:].isdigit():  # needs +mc: pinned frames look at most N latent frames old
+            env["COSMOS_PIN_GAP"] = m[2:]
         elif m[:2] == "sp" and m[2:].isdigit():  # after +split: work units per attention block
             env["COSMOS_FA2_SPLITS"] = m[2:]
         elif m in FP4_PARTS:  # needs +fuse+one: NVFP4 in the big pass
@@ -480,7 +482,9 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
     cfg = MODELS["transfer"]
     snap = _snapshot(cfg["repo"])
     ex, kind, size = case.split(":")
-    req = _transfer_requests(snap, [(ex, kind, size)])[0]
+    # "a,b,c:segmentation:960x544" runs one clip per run on the same loaded model.
+    reqs = [_transfer_requests(snap, [(one, kind, size)])[0] for one in ex.split(",")]
+    runs = max(runs, len(reqs)) if len(reqs) > 1 else runs
     key = {"segmentation": "seg"}.get(kind, kind)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     outdir = Path(HF) / "results" / "sweep" / stamp
@@ -508,8 +512,9 @@ def _sweep_impl(variants: str, frames: int, runs: int, case: str) -> dict:
         rec: dict = {"runs": []}
         try:
             rec["ready_s"] = round(_wait_ready(proc, port), 1)
-            extra = {"resolution": _bucket(size), key: {"control_path": req["control"]}, **extra_over}
             for i in range(runs):
+                req = reqs[min(i, len(reqs) - 1)]
+                extra = {"resolution": _bucket(size), key: {"control_path": req["control"]}, **extra_over}
                 e = dict(extra, session_id=f"{name}-{i}", reset=True, close_session=True)
                 form = {"model": cfg["repo"], "prompt": req["prompt"], "size": size,
                         "num_frames": str(frames), "fps": "30", "seed": "2025", "extra_params": json.dumps(e)}

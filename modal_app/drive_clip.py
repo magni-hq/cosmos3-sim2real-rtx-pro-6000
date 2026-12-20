@@ -4,6 +4,9 @@
 
 Writes controls/drive/drive_{depth,segmentation,sim}.mp4 and prompt.txt, which
 cosmos_bench.py accepts as `--case drive:depth:832x480`. CPU only.
+
+`--clips clips.json` renders several at once: a list of {name, prompt, look or
+palette, plan, detail, cars}, where plan is a steered drive, [[second, throttle, steer], ...].
 """
 
 from pathlib import Path
@@ -29,12 +32,13 @@ PROMPT = (
 
 
 @app.function(image=image, volumes={"/hf": VOL}, cpu=8, memory=8192, timeout=7200)
-def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int, detail: str) -> bytes:
+def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int, detail: str, extra: dict | None = None) -> bytes:
     import base64
     import functools
     import http.server
     import io
     import threading
+    import urllib.parse
 
     import av
     import numpy as np
@@ -57,7 +61,7 @@ def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int,
         page = browser.new_page(viewport={"width": w + 80, "height": h + 120})
         page.on("console", lambda m: print("page:", m.text))
         page.on("pageerror", lambda e: print("page error:", e))
-        page.goto("http://127.0.0.1:8123/capture.html?size=" + size + f"&fps={fps}&detail={detail}")
+        page.goto("http://127.0.0.1:8123/capture.html?size=" + size + f"&fps={fps}&detail={detail}&" + urllib.parse.urlencode(extra or {}))
         page.wait_for_function("window.ready === true", timeout=60000)
         for kind, label in (("depth", "depth"), ("seg", "segmentation"), ("sim", "sim")):
             if label not in kinds.split(","):
@@ -84,6 +88,16 @@ def render(frames: int, prompt: str, size: str, name: str, kinds: str, fps: int,
 
 
 @app.local_entrypoint()
-def main(frames: int = 241, size: str = "832x480", name: str = "drive", kinds: str = "depth,segmentation,sim", fps: int = 30, detail: str = "1,1", sheet: str = "drive_sheet.png"):
+def main(frames: int = 241, size: str = "832x480", name: str = "drive", kinds: str = "depth,segmentation,sim", fps: int = 30, detail: str = "1,1", sheet: str = "drive_sheet.png", clips: str = ""):
+    if clips:
+        import json
+
+        jobs = []
+        for c in json.loads(Path(clips).read_text(encoding="utf-8")):
+            extra = {k: v if isinstance(v, str) else json.dumps(v) for k, v in c.items() if k in ("look", "palette", "plan", "cars")}
+            jobs.append((frames, c.get("prompt", PROMPT), size, c["name"], kinds, fps, c.get("detail", detail), extra))
+        for job, _ in zip(jobs, render.starmap(jobs)):
+            print("wrote", job[3])
+        return
     Path(sheet).write_bytes(render.remote(frames, PROMPT, size, name, kinds, fps, detail))
     print("wrote", sheet)

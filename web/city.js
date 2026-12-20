@@ -9,7 +9,8 @@ const PITCH = 96;      // distance between road centres (m)
 const ROAD = 16;       // road width, kerb to kerb
 const WALK = 4;        // sidewalk width
 const LANE = 3;        // lane centre offset from the road centre
-const VIEW = 2;        // blocks kept around the car in each direction
+const VIEW = 3;        // blocks kept around the car in each direction
+const FAR = (VIEW + 0.5) * PITCH, NEAR = FAR - 120;  // blocks rise from the ground between these distances
 
 // [segmentation, sim view] colour per class. The model borrows the segmentation
 // colours (magenta sidewalks come out pink), so they are plausible real ones.
@@ -140,11 +141,13 @@ export class City {
 
   update(pose, time) {
     const { x, z, yaw } = pose;
-    const ci = Math.floor(x / PITCH), cj = Math.floor(z / PITCH), keep = new Set();
+    const ci = Math.floor(x / PITCH), cj = Math.floor(z / PITCH), keep = new Set(), first = !this.blocks.size;
+    let built = 0;
     for (let i = ci - VIEW; i <= ci + VIEW; i++) for (let j = cj - VIEW; j <= cj + VIEW; j++) {
       const key = `${i},${j}`;
       keep.add(key);
-      if (!this.blocks.has(key)) {
+      // One new block per frame: building a whole row at once would stall the page.
+      if (!this.blocks.has(key) && (first || !built++)) {
         const b = this.buildBlock(i, j);
         this.blocks.set(key, b);
         this.scene.add(b);
@@ -155,22 +158,54 @@ export class City {
       b.children.forEach((m) => m.geometry.dispose());
       this.blocks.delete(key);
     }
+    // A block that appears at full height in the distance is a tower out of nowhere.
+    for (const b of this.blocks.values()) {
+      const far = Math.max(Math.abs(b.position.x - x), Math.abs(b.position.z - z));
+      b.scale.y = Math.max(0.001, THREE.MathUtils.smoothstep(FAR - far, 0, FAR - NEAR));
+    }
     this.ground.position.set(x, 0, z);
-    // Oncoming traffic on the nearest road along the car's heading.
-    const alongZ = Math.abs(Math.cos(yaw)) > Math.SQRT1_2;
-    const dir = alongZ ? Math.sign(Math.cos(yaw)) : Math.sign(Math.sin(yaw)); // +1: heading -z or -x
-    const road = Math.round((alongZ ? x : z) / PITCH), span = 420, speed = 9;
-    this.traffic.forEach((car, n) => {
-      const start = n * (span / this.traffic.length) + 14 * hash(road, alongZ ? 1 : 2, n);
-      const here = alongZ ? z : x;
-      const s = start + dir * speed * time;
-      const p = here + ((((s - here + span / 2) % span) + span) % span) - span / 2;
-      // Drive on the right: oncoming cars are on the far side of the centre line.
-      if (alongZ) { car.position.set(road * PITCH - dir * LANE, 0, p); car.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
-      else { car.position.set(p, 0, road * PITCH + dir * LANE); car.rotation.y = dir > 0 ? 0 : Math.PI; }
-    });
+    this.moveTraffic(pose, time);
     this.camera.position.set(x, 1.5, z);
     this.camera.rotation.set(-0.035, yaw, 0);
+  }
+
+  // Oncoming traffic on the nearest road along the car's heading. After a turn each car
+  // changes road only while nobody can see it: a car that pops in or out confuses the model.
+  moveTraffic({ x, z, yaw }, time) {
+    const alongZ = Math.abs(Math.cos(yaw)) > Math.SQRT1_2;
+    const dir = alongZ ? Math.sign(Math.cos(yaw)) : Math.sign(Math.sin(yaw)); // +1: heading -z or -x
+    const want = { alongZ, dir, road: Math.round((alongZ ? x : z) / PITCH) };
+    const restart = !(time >= this.time), dt = restart ? 0 : time - this.time, span = 420, speed = 9;
+    this.time = time;
+    const place = (n, { alongZ, dir, road }) => {
+      const here = alongZ ? z : x, s = n * (span / this.traffic.length) + 14 * hash(road, alongZ ? 1 : 2, n) + dir * speed * time;
+      const ahead = ((((s - here + span / 2) % span) + span) % span) - span / 2;
+      // Drive on the right: oncoming cars are on the far side of the centre line.
+      return { ahead, along: here + ahead, lane: (alongZ ? -dir : dir) * LANE };
+    };
+    const seen = (on, { along, lane }) => {
+      const side = on.road * PITCH + lane, dx = (on.alongZ ? side : along) - x, dz = (on.alongZ ? along : side) - z, far = Math.hypot(dx, dz);
+      return far < 110 && -dx * Math.sin(yaw) - dz * Math.cos(yaw) > 0.6 * far - 5;
+    };
+    this.traffic.forEach((car, n) => {
+      const state = car.userData;
+      let on = state.on, at = on && place(n, on);
+      if (restart || !on || on.alongZ !== want.alongZ || on.dir !== want.dir || on.road !== want.road) {
+        const next = place(n, want);
+        if (restart || !on || !(seen(on, at) || seen(want, next))) { state.on = on = want; at = next; state.dodge = 0; }
+      }
+      // Make room for a driver on the wrong side of the road instead of driving through them.
+      const mine = (on.alongZ ? x : z) - on.road * PITCH, gap = at.lane - mine;
+      let dodge = 0;
+      if (Math.abs(gap) < 2.6 && Math.abs(at.ahead) < 45) {
+        const right = mine + 2.6, left = mine - 2.6;
+        dodge = (gap >= 0 && right <= 5) || left < -5 ? right - at.lane : left - at.lane;
+      }
+      state.dodge += (dodge - state.dodge) * Math.min(1, 2.5 * dt);
+      const side = on.road * PITCH + at.lane + state.dodge;
+      if (on.alongZ) { car.position.set(side, 0, at.along); car.rotation.y = on.dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
+      else { car.position.set(at.along, 0, side); car.rotation.y = on.dir > 0 ? 0 : Math.PI; }
+    });
   }
 
   render(kind) {

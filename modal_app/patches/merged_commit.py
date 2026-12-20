@@ -150,6 +150,38 @@ def select_spans(history, keep: list[int], count: int, *, tokens_per_frame: int,
         dense_cache.history_length = len(keep) * tpf
 
 
+def hold_pins(pipe, state, layout, *, frame: int, window: int, sinks: int, tokens_per_frame: int, fps: float) -> None:
+    """COSMOS_PIN_GAP=N: the pinned frames never look more than about N latent frames old.
+
+    Their rotary positions are absolute, so their age grows for as long as the
+    stream runs. At about 130 latent frames the model starts copying the opening
+    shot into the picture (a faint tower in the sky). Turning the stored keys by
+    the excess keeps the age constant. Always starts from a copy of the original
+    keys, so rounding does not add up."""
+    gap = int(os.environ.get("COSMOS_PIN_GAP", 0))
+    excess = frame + 1 - (sinks - 1) - gap
+    if not gap or excess <= 0 or excess % 4 != 1:  # every fourth frame is enough: the age stays within N..N+3
+        return
+    if gap < window:
+        raise ValueError("COSMOS_PIN_GAP must be at least the window length")
+    cache, transformer = state.dense_attention, pipe.transformer
+    if cache is None:
+        raise RuntimeError("COSMOS_PIN_GAP needs the dense K/V cache")
+    count = next((i for i, (_, f) in enumerate(layout) if f >= sinks), len(layout))
+    span = slice(cache.text_length, cache.text_length + count * tokens_per_frame)
+    if pipe.__dict__.get("_pinned_keys") is None:
+        pipe._pinned_keys = [keys[:, span].clone() for keys, _ in cache.kv]
+    if pipe._pinned_keys[0].shape[1] != span.stop - span.start:
+        raise RuntimeError("The set of pinned spans changed")
+    ids = torch.zeros(3, 1, 1, device=pipe.device)
+    ids[0] = excess * (transformer.base_fps / fps if transformer.enable_fps_modulation else 1)
+    cos, sin = transformer.language_model.rotary_emb(torch.zeros(1, device=pipe.device), position_ids=ids)
+    for (keys, _), original in zip(cache.kv, pipe._pinned_keys):
+        k = original.float()
+        a, b = k.chunk(2, dim=-1)
+        keys[:, span].copy_(k * cos[:, :, None] + torch.cat((-b, a), dim=-1) * sin[:, :, None])
+
+
 def run_chunk(
     pipe,
     state,
@@ -173,7 +205,7 @@ def run_chunk(
     key = getattr(state, "session_id", "default")
     if chunk_start == 0:
         pending_store.pop(key, None)
-        pipe._first_velocity = None
+        pipe._first_velocity = pipe._pinned_keys = None
     layouts = pipe.__dict__.setdefault("_merged_layout", {})
     if chunk_start == 0:
         layouts.clear()  # dense execution admits one session at a time
@@ -194,6 +226,10 @@ def run_chunk(
             history, keep, len(layout), tokens_per_frame=geometry.vision_tokens_per_frame, dense_cache=state.dense_attention
         )
         layout[:] = [layout[i] for i in keep]
+        hold_pins(
+            pipe, state, layout, frame=frame_idx, window=window, sinks=sinks,
+            tokens_per_frame=geometry.vision_tokens_per_frame, fps=fps,
+        )
         with pipe._timed_tick_stage(tick_durations, "merged_commit_s", enabled=measure_tick_latency):
             if fuse_first():
                 commit_and_first_step(
